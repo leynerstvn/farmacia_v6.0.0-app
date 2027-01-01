@@ -51,11 +51,13 @@
                     <i class="bi bi-cash-stack"></i>
                     Caja
                 </a>
+                {% if current_user.is_admin %}
                 <a href="{{ url_for('compras_lista') }}"
                     class="nav-link {% if 'compra' in request.endpoint %}active{% endif %}" id="nav-compras">
                     <i class="bi bi-truck"></i>
                     Compras
                 </a>
+                {% endif %}
             </div>
             {% if current_user.is_admin %}
             <div class="nav-section">
@@ -64,6 +66,11 @@
                     class="nav-link {% if request.endpoint == 'reportes' %}active{% endif %}" id="nav-reportes">
                     <i class="bi bi-graph-up"></i>
                     Reportes
+                </a>
+                <a href="{{ url_for('registro') }}"
+                    class="nav-link {% if request.endpoint == 'registro' %}active{% endif %}" id="nav-registro">
+                    <i class="bi bi-journal-text"></i>
+                    Registro de cambios
                 </a>
             </div>
             {% endif %}
@@ -74,6 +81,18 @@
                     <span class="badge bg-{{ 'primary' if current_user.is_admin else 'secondary' }} mt-1">{{
                         current_user.rol|title }}</span>
                 </div>
+                {% if current_user.is_admin %}
+                <a href="{{ url_for('usuarios_lista') }}"
+                    class="nav-link {% if request.endpoint == 'usuarios_lista' %}active{% endif %}" id="nav-usuarios">
+                    <i class="bi bi-people-fill"></i>
+                    Usuarios
+                </a>
+                {% endif %}
+                <a href="{{ url_for('mi_cuenta') }}"
+                    class="nav-link {% if request.endpoint == 'mi_cuenta' %}active{% endif %}" id="nav-mi-cuenta">
+                    <i class="bi bi-key"></i>
+                    Cambiar contraseña
+                </a>
                 <a href="{{ url_for('logout') }}" class="nav-link text-danger">
                     <i class="bi bi-box-arrow-right"></i>
                     Cerrar Sesión

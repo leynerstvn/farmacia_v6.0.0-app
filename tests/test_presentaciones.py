@@ -27,6 +27,8 @@ CREATE TABLE detalle_compras (id INTEGER PRIMARY KEY, compra_id INTEGER NOT NULL
     cantidad INTEGER NOT NULL, precio_unitario FLOAT, subtotal FLOAT);
 CREATE TABLE ventas (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
 INSERT INTO ventas VALUES (1, 27.1);
+CREATE TABLE usuarios (id INTEGER PRIMARY KEY, email VARCHAR(120) NOT NULL);
+INSERT INTO usuarios VALUES (1, 'a@b.c');
 INSERT INTO productos VALUES (1, 'Paracetamol', 0.1, 0.3, 437);
 INSERT INTO detalle_ventas VALUES (1,1,1,3,3,0.3,0.9), (2,1,1,2,20,2.5,5), (3,1,1,1,100,20,20), (4,1,1,4,0,0.3,1.2);
 INSERT INTO detalle_compras VALUES (1,1,1,50,0.1,5);

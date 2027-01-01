@@ -12,3 +12,5 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL') or \
         'sqlite:///' + os.path.join(os.path.abspath(os.path.dirname(__file__)), 'farmacia.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # Otros sitios no pueden enviar formularios con la sesión del usuario
+    SESSION_COOKIE_SAMESITE = 'Lax'

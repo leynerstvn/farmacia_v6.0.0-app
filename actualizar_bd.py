@@ -34,6 +34,10 @@ COLUMNAS = {
         'usuario_id': 'INTEGER',
         'turno_id': 'INTEGER',
     },
+    'usuarios': {
+        'activo': 'BOOLEAN NOT NULL DEFAULT 1',
+        'descuento_max': 'FLOAT NOT NULL DEFAULT 10',
+    },
 }
 
 # Solo completan filas vacías, por eso repetirlos no altera datos ya migrados.
@@ -53,6 +57,7 @@ CONTROLES = [
     'SELECT COUNT(*), COALESCE(SUM(cantidad), 0), COALESCE(SUM(unidades_descontadas), 0) FROM detalle_ventas',
     'SELECT COUNT(*), COALESCE(SUM(cantidad), 0) FROM detalle_compras',
     'SELECT COUNT(*), COALESCE(SUM(total), 0) FROM ventas',
+    'SELECT COUNT(*) FROM usuarios',
 ]
 
 

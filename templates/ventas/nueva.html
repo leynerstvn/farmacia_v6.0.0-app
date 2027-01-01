@@ -142,8 +142,8 @@
                 </div>
 
                 <div class="mb-3 mt-3">
-                    <label class="form-label text-white-50" style="font-size: 0.85rem;">Descuento (%)</label>
-                    <input type="number" id="input-descuento" class="form-control bg-dark text-white border-secondary" min="0" max="100" value="0" oninput="renderCarrito()">
+                    <label class="form-label text-white-50" style="font-size: 0.85rem;">Descuento (%){% if descuento_max < 100 %} · máximo {{ "%g"|format(descuento_max) }}{% endif %}</label>
+                    <input type="number" id="input-descuento" class="form-control bg-dark text-white border-secondary" min="0" max="{{ descuento_max }}" value="0" oninput="renderCarrito()" onchange="this.value = leerDescuento(); renderCarrito()">
                 </div>
 
                 <!-- Método de Pago -->
@@ -332,6 +332,13 @@
         renderCarrito();
     }
 
+    const DESCUENTO_MAX = {{ descuento_max }};
+
+    function leerDescuento() {
+        const valor = parseFloat(document.getElementById('input-descuento').value) || 0;
+        return Math.min(Math.max(valor, 0), DESCUENTO_MAX);
+    }
+
     function renderCarrito() {
         const container = document.getElementById('carrito-items');
 
@@ -386,9 +393,7 @@
             `;
         });
 
-        let descuentoPorcentaje = parseFloat(document.getElementById('input-descuento').value) || 0;
-        if (descuentoPorcentaje < 0) descuentoPorcentaje = 0;
-        if (descuentoPorcentaje > 100) descuentoPorcentaje = 100;
+        const descuentoPorcentaje = leerDescuento();
         let montoDescuento = total * (descuentoPorcentaje / 100);
         let totalFinal = total - montoDescuento;
 
@@ -417,7 +422,7 @@
 
         const datos = {
             cliente: document.getElementById('input-cliente').value,
-            descuento: parseFloat(document.getElementById('input-descuento').value) || 0,
+            descuento: leerDescuento(),
             metodo_pago: metodoPagoSeleccionado,
             items: carrito.map(item => ({
                 producto_id: item.id,

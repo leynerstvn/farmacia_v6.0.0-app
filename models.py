@@ -1,3 +1,4 @@
+import hashlib
 from datetime import datetime
 from database import db
 from flask_login import UserMixin
@@ -7,6 +8,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 PRESENTACIONES = ('Unidad', 'Blíster', 'Caja')
 UNIDADES_BLISTER_DEFECTO = 10
 UNIDADES_CAJA_DEFECTO = 100
+DESCUENTO_MAX_DEFECTO = 10.0
 
 
 class Producto(db.Model):
@@ -62,6 +64,10 @@ class Usuario(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
     rol = db.Column(db.String(20), nullable=False, default='normal') # admin o normal
+    activo = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
+    # Descuento máximo (%) que puede aplicar el rol normal; el administrador no tiene límite
+    descuento_max = db.Column(db.Float, nullable=False, default=DESCUENTO_MAX_DEFECTO,
+                              server_default=str(int(DESCUENTO_MAX_DEFECTO)))
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
 
     def set_password(self, password):
@@ -73,6 +79,15 @@ class Usuario(UserMixin, db.Model):
     @property
     def is_admin(self):
         return self.rol == 'admin'
+
+    @property
+    def is_active(self):
+        return bool(self.activo)
+
+    def get_id(self):
+        """Incluye una huella de la contraseña: al cambiarla se cierran las sesiones abiertas."""
+        huella = hashlib.sha256(self.password_hash.encode()).hexdigest()[:20]
+        return f'{self.id}:{huella}'
 
     def __repr__(self):
         return f'<Usuario {self.email}>'
@@ -90,9 +105,32 @@ class Turno(db.Model):
     monto_contado = db.Column(db.Float, nullable=True)  # efectivo contado al cerrar
 
     usuario = db.relationship('Usuario')
+    salidas = db.relationship('SalidaCaja', backref='turno', lazy=True, order_by='SalidaCaja.id')
 
     def __repr__(self):
         return f'<Turno #{self.id} usuario {self.usuario_id}>'
+
+
+class SalidaCaja(db.Model):
+    """Efectivo retirado de la caja durante un turno (gastos, retiros)."""
+    __tablename__ = 'salidas_caja'
+
+    id = db.Column(db.Integer, primary_key=True)
+    turno_id = db.Column(db.Integer, db.ForeignKey('turnos.id'), nullable=False, index=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    monto = db.Column(db.Float, nullable=False)
+    motivo = db.Column(db.String(200), nullable=False)
+
+
+class RegistroCambio(db.Model):
+    """Quién cambió qué y cuándo. Guarda texto para conservarse aunque se elimine la venta."""
+    __tablename__ = 'registro_cambios'
+
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False, index=True)
+    usuario = db.Column(db.String(120), nullable=False)
+    accion = db.Column(db.String(50), nullable=False)
+    detalle = db.Column(db.Text, nullable=False)
 
 
 class Venta(db.Model):
