@@ -33,6 +33,7 @@ COLUMNAS = {
     'detalle_compras': {
         'presentacion': 'VARCHAR(20)',
         'unidades_ingresadas': 'INTEGER',
+        'costo_anterior': 'FLOAT',
     },
     # Las ventas anteriores a la caja quedan sin usuario ni turno
     'ventas': {
@@ -43,6 +44,7 @@ COLUMNAS = {
         'anulada': 'BOOLEAN NOT NULL DEFAULT 0',
         'credito': 'BOOLEAN NOT NULL DEFAULT 0',
         'vence_pago': 'DATE',
+        'documento': 'VARCHAR(50)',
     },
     'usuarios': {
         'activo': 'BOOLEAN NOT NULL DEFAULT 1',
@@ -53,6 +55,8 @@ COLUMNAS = {
 # Solo completan filas vacías, por eso repetirlos no altera datos ya migrados.
 # Hasta ahora todo blíster descontaba 10 unidades y toda caja 100.
 RELLENOS = [
+    # El formulario guardaba esta categoría con un salto de línea en medio
+    "UPDATE productos SET categoria = 'Cuidado Personal' WHERE categoria LIKE 'Cuidado%Personal' AND categoria <> 'Cuidado Personal'",
     """UPDATE detalle_ventas SET presentacion = CASE
            WHEN cantidad > 0 AND unidades_descontadas = cantidad * 10 THEN 'Blíster'
            WHEN cantidad > 0 AND unidades_descontadas = cantidad * 100 THEN 'Caja'

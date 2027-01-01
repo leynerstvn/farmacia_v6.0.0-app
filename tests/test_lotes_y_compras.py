@@ -134,6 +134,58 @@ class LotesYComprasTest(unittest.TestCase):
         self.assertEqual(self.p.stock, 0)
         self.assertEqual(self.pedir(self.admin, 'get', f'/compras/{cid}').status_code, 200)
 
+    def test_corregir_precio_arregla_ventas_hechas_con_ese_costo(self):
+        self.comprar({'cantidad': 10, 'precio_unitario': 2})
+        vieja = self.vender(1).json['venta_id']
+        Venta.query.get(vieja).fecha = datetime.now() - timedelta(days=3)
+        db.session.commit()
+        # 20 en lugar de 2.5: la venta de hoy guardó un costo equivocado, la anterior no
+        cid = self.comprar({'cantidad': 10, 'precio_unitario': 20}).json['compra_id']
+        nueva = self.vender(1).json['venta_id']
+        d = db.session.get(Compra, cid).detalles[0].id
+        self.post(f'/compras/{cid}/corregir', **{f'cantidad_{d}': 10, f'precio_{d}': '2.5'})
+        costo = lambda v: db.session.get(Venta, v).detalles[0].costo_unitario
+        db.session.expire_all()
+        self.assertEqual((costo(vieja), costo(nueva), self.p.precio_compra), (2, 2.5, 2.5))
+        # Al anularla vuelve el costo anterior
+        self.post(f'/compras/{cid}/anular')
+        db.session.expire_all()
+        self.assertEqual((costo(nueva), self.p.precio_compra, self.p.stock), (2, 2, 8))
+
+    def test_quitar_un_producto_de_la_compra(self):
+        otro = Producto(nombre='Gel', categoria='Higiene', precio_compra=4, precio_venta=6, stock=0)
+        db.session.add(otro)
+        db.session.commit()
+        cid = self.comprar({'cantidad': 10}, {'cantidad': 5, 'producto_id': otro.id, 'precio_unitario': 5}).json['compra_id']
+        compra = db.session.get(Compra, cid)
+        a, b = [d.id for d in compra.detalles]
+        datos = {f'cantidad_{a}': 10, f'precio_{a}': 2, f'cantidad_{b}': 0, f'precio_{b}': 5}
+        vid = self.pedir(self.admin, 'post', '/ventas/nueva', json={'items': [{'producto_id': otro.id, 'cantidad': 1}]}).json['venta_id']
+        self.post(f'/compras/{cid}/corregir', **datos)
+        self.assertEqual((len(compra.detalles), otro.stock), (2, 4))
+        self.post(f'/ventas/{vid}/eliminar')
+        self.post(f'/compras/{cid}/corregir', **datos)
+        db.session.expire_all()
+        self.assertEqual((len(compra.detalles), compra.total, otro.stock, otro.precio_compra), (1, 20, 0, 4))
+        self.post(f'/compras/{cid}/corregir', **{f'cantidad_{a}': 0, f'precio_{a}': 2})
+        db.session.expire_all()
+        self.assertEqual((len(compra.detalles), self.p.stock), (1, 10))
+
+    def test_documento_proveedor_y_busqueda(self):
+        uno = self.comprar({'cantidad': 1}, proveedor='Droguería Ñandú', documento='f001-25').json['compra_id']
+        repetida = self.comprar({'cantidad': 1}, proveedor=' droguería  ÑANDÚ', documento='F001-25')
+        self.assertIn(f'compra #{uno}', repetida.json['error'])
+        self.assertEqual(self.p.stock, 1)
+        dos = self.comprar({'cantidad': 2}, proveedor=' droguería  ÑANDÚ', documento='F001-26', credito=True).json['compra_id']
+        self.assertEqual(db.session.get(Compra, dos).proveedor, 'Droguería Ñandú')
+        self.comprar({'cantidad': 1}, documento='F001-25')  # sin proveedor no se puede saber si es la misma
+        self.post(f'/compras/{uno}/anular')
+        self.assertEqual(self.comprar({'cantidad': 1}, proveedor='Droguería Ñandú', documento='F001-25').status_code, 200)
+        contar = lambda q: self.pedir(self.admin, 'get', f'/compras?{q}').text.count('>Ver</a>')
+        self.assertEqual([contar(q) for q in ('', 'buscar=f001-26', 'buscar=jabon', 'buscar=nada', 'estado=debe',
+                                              f'desde={del_dia(1)}', f'hasta={del_dia(0)}', 'desde=x')],
+                         [4, 1, 4, 0, 1, 0, 4, 4])
+
     def test_deuda_a_proveedores(self):
         cid = self.comprar({'cantidad': 10}, credito=True, vence_pago=del_dia(-2), proveedor=' Lab ').json['compra_id']
         compra = db.session.get(Compra, cid)

@@ -16,11 +16,12 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_tmp.name, 'app.db')
 from app import app  # noqa: E402
 from database import db  # noqa: E402
 from actualizar_bd import migrar  # noqa: E402
-from models import Compra, DetalleCompra, DetalleVenta, DetalleVentaLote, Lote, PagoCompra, Producto, Venta  # noqa: E402
+from models import Compra, DetalleCompra, DetalleVenta, DetalleVentaLote, Lote, PagoCompra, Producto, Usuario, Venta  # noqa: E402
 
 ESQUEMA_ANTERIOR = """
 CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre VARCHAR(200) NOT NULL, precio_compra FLOAT NOT NULL,
-    precio_venta FLOAT NOT NULL, stock INTEGER NOT NULL, lote VARCHAR(100), fecha_vencimiento DATE);
+    precio_venta FLOAT NOT NULL, stock INTEGER NOT NULL, lote VARCHAR(100), fecha_vencimiento DATE,
+    categoria VARCHAR(100));
 CREATE TABLE compras (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
 INSERT INTO compras VALUES (1, 5);
 CREATE TABLE detalle_ventas (id INTEGER PRIMARY KEY, venta_id INTEGER NOT NULL, producto_id INTEGER NOT NULL,
@@ -31,7 +32,7 @@ CREATE TABLE ventas (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
 INSERT INTO ventas VALUES (1, 27.1);
 CREATE TABLE usuarios (id INTEGER PRIMARY KEY, email VARCHAR(120) NOT NULL);
 INSERT INTO usuarios VALUES (1, 'a@b.c');
-INSERT INTO productos VALUES (1, 'Paracetamol', 0.1, 0.3, 437, 'A1', '2027-08-01'), (2, 'Gasa', 1, 2, 0, NULL, NULL);
+INSERT INTO productos (id, nombre, precio_compra, precio_venta, stock, lote, fecha_vencimiento) VALUES (1, 'Paracetamol', 0.1, 0.3, 437, 'A1', '2027-08-01'), (2, 'Gasa', 1, 2, 0, NULL, NULL);
 INSERT INTO detalle_ventas VALUES (1,1,1,3,3,0.3,0.9), (2,1,1,2,20,2.5,5), (3,1,1,1,100,20,20), (4,1,1,4,0,0.3,1.2);
 INSERT INTO detalle_compras VALUES (1,1,1,50,0.1,5);
 """
@@ -154,6 +155,41 @@ class PresentacionesTest(unittest.TestCase):
             self.assertEqual(d['top_productos'][0]['cantidad'], 16)
         self.assertEqual(self.c.get('/').status_code, 200)
         self.assertEqual(self.c.get('/ventas/exportar').status_code, 200)
+
+    def test_editar_conserva_categoria_y_stock(self):
+        import re
+        pagina = self.c.get('/productos/nuevo').text
+        valor = next(v for v in re.findall(r'<option value="([^"]*)"', pagina) if v.startswith('Cuidado'))
+        self.assertEqual(valor, 'Cuidado Personal')
+        for categoria in (valor, 'Otra antigua'):
+            self.p.categoria = categoria
+            db.session.commit()
+            self.assertRegex(self.c.get(f'/productos/{self.p.id}/editar').text, rf'value="{categoria}" selected')
+        antes = self.p.stock
+        self.c.post(f'/productos/{self.p.id}/editar', data=self.form(stock='', stock_visto=antes, stock_minimo=''))
+        db.session.expire_all()
+        self.assertEqual(self.p.stock, antes)
+        self.assertEqual(self.c.post('/productos/nuevo', data=self.form(stock='', stock_minimo='')).status_code, 302)
+
+    def test_importe_en_letras_y_total_redondeado(self):
+        from helpers import numero_a_letras
+        self.assertEqual(numero_a_letras(19.9975), 'VEINTE CON 00/100')
+        r = self.c.post('/ventas/nueva', json={'descuento': 3, 'items': [
+            {'producto_id': self.p.id, 'cantidad': 1, 'precio_unitario': 1.55}]})
+        self.assertEqual(r.json['total'], 1.5)
+
+    def test_login_no_lleva_a_otros_sitios(self):
+        for destino, esperado in (('https://malo.com', '/'), ('//malo.com', '/'), ('/\\malo.com', '/'), ('/caja', '/caja')):
+            c = app.test_client()
+            from flask import g
+            g.pop('_login_user', None)
+            Usuario.query.filter_by(email='admin@farmacia.com').one().set_password('otra-clave-1')
+            db.session.commit()
+            r = c.post('/login', query_string={'next': destino}, data={'email': 'admin@farmacia.com', 'password': 'otra-clave-1'})
+            self.assertEqual(r.headers['Location'], esperado)
+            Usuario.query.filter_by(email='admin@farmacia.com').one().set_password('admin123')
+            db.session.commit()
+        g.pop('_login_user', None)
 
     def test_laboratorio(self):
         self.c.post('/productos/nuevo', data=self.form(laboratorio=' Medifarma '))

@@ -1,0 +1,42 @@
+<script>
+    const escapar = texto => String(texto).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+    // Pregunta la presentación. opciones: [{nombre, unidades, icono, precio, disponible}]
+    function elegirPresentacion(producto, mensaje, opciones, alElegir) {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-presentacion-overlay';
+        overlay.innerHTML = `
+            <div class="modal-presentacion">
+                <h5 class="text-white mb-1"><i class="bi bi-capsule me-2"></i>${escapar(producto)}</h5>
+                <p class="text-white-50 mb-3" style="font-size: 0.85rem;">${mensaje}</p>
+                <div class="d-flex gap-2">
+                    ${opciones.map(o => `
+                    <div class="btn-presentacion ${o.disponible ? '' : 'disabled-pres'}">
+                        <i class="bi bi-${o.icono}" style="font-size: 1.3rem;"></i>
+                        <span class="nombre-pres d-block mt-1">${o.nombre}${o.nombre === 'Unidad' ? '' : ' x' + o.unidades}</span>
+                        <span class="precio-pres">${o.precio > 0 ? 'S/.' + o.precio.toFixed(2) : 'N/A'}</span>
+                    </div>`).join('')}
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm w-100 mt-3 btn-cancelar">
+                    <i class="bi bi-x-lg me-1"></i>Cancelar
+                </button>
+            </div>`;
+        overlay.querySelectorAll('.btn-presentacion').forEach((boton, i) => boton.addEventListener('click', () => {
+            overlay.remove();
+            alElegir(opciones[i]);
+        }));
+        overlay.addEventListener('click', e => {
+            if (e.target === overlay || e.target.closest('.btn-cancelar')) overlay.remove();
+        });
+        document.body.appendChild(overlay);
+    }
+
+    // Presentaciones con las que se vende un producto de la lista
+    function presentacionesDeVenta(datos, stock) {
+        return [
+            { nombre: 'Unidad', unidades: 1, icono: 'capsule', precio: parseFloat(datos.precio), disponible: true },
+            { nombre: 'Blíster', unidades: parseInt(datos.unidadesBlister), icono: 'grid-3x3', precio: parseFloat(datos.precioBlister) || 0 },
+            { nombre: 'Caja', unidades: parseInt(datos.unidadesCaja), icono: 'box', precio: parseFloat(datos.precioCaja) || 0 }
+        ].map(o => ({ disponible: o.precio > 0 && stock >= o.unidades, ...o }));
+    }
+</script>

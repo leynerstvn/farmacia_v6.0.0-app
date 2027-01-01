@@ -6,7 +6,7 @@ from models import Lote, PagoCompra, Producto, Venta, DetalleVenta, Compra, Deta
     PRESENTACIONES, UNIDADES_BLISTER_DEFECTO, UNIDADES_CAJA_DEFECTO, DESCUENTO_MAX_DEFECTO
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from datetime import date, datetime, timedelta
-from sqlalchemy import func, extract, case
+from sqlalchemy import func, extract, case, or_
 from sqlalchemy.orm import selectinload
 import json
 import math
@@ -71,6 +71,17 @@ def cambiar_costo(producto, nuevo, corregir_ventas=False):
     else:
         lineas.filter(DetalleVenta.costo_unitario.is_(None)).update({'costo_unitario': producto.precio_compra})
     producto.precio_compra = nuevo
+
+
+def corregir_costo(producto, equivocado, correcto, desde):
+    """Corrige el costo que dejó una compra, también en las ventas hechas con él desde entonces."""
+    DetalleVenta.query.filter(
+        DetalleVenta.producto_id == producto.id,
+        func.abs(DetalleVenta.costo_unitario - equivocado) < 0.00001,
+        DetalleVenta.venta_id.in_(db.session.query(Venta.id).filter(Venta.fecha >= desde))
+    ).update({'costo_unitario': correcto}, synchronize_session=False)
+    if abs(producto.precio_compra - equivocado) < 0.00001:
+        cambiar_costo(producto, correcto)
 
 
 def leer_fecha(texto):
@@ -247,8 +258,10 @@ def login():
             if password in CLAVES_INICIALES:
                 flash('Estás usando la contraseña inicial, que no es segura. Cámbiala ahora.', 'warning')
                 return redirect(url_for('mi_cuenta'))
-            next_page = request.args.get('next')
-            return redirect(next_page or url_for('dashboard'))
+            # Solo páginas de este sitio: un enlace engañoso podría llevar a otro
+            next_page = request.args.get('next') or ''
+            interna = next_page.startswith('/') and not next_page.startswith(('//', '/\\'))
+            return redirect(next_page if interna else url_for('dashboard'))
         else:
             flash('Correo o contraseña incorrectos', 'danger')
             
@@ -481,8 +494,6 @@ def dashboard():
                            hoy=hoy)
 
 
-from sqlalchemy import or_
-
 # ========================================================
 #  PRODUCTOS
 # ========================================================
@@ -499,7 +510,7 @@ def productos_lista():
             Producto.descripcion.ilike(f'%{buscar}%'),
             Producto.laboratorio.ilike(f'%{buscar}%'),
             Producto.codigo_barras.ilike(f'%{buscar}%')
-        )).all()
+        )).order_by(Producto.nombre).all()
     else:
         productos = consulta.order_by(Producto.nombre).all()
 
@@ -553,8 +564,8 @@ def producto_nuevo():
             codigo_barras=request.form.get('codigo_barras', ''),
             precio_compra=leer_precio_compra(unidades_por_blister, unidades_por_caja),
             precio_venta=float(request.form['precio_venta']),
-            stock=int(request.form.get('stock', 0)),
-            stock_minimo=int(request.form.get('stock_minimo', 5)),
+            stock=max(0, request.form.get('stock', type=int, default=0)),
+            stock_minimo=max(0, request.form.get('stock_minimo', type=int, default=5)),
             fecha_vencimiento=fecha_venc,
             precio_blister=precio_blister,
             precio_caja=precio_caja,
@@ -566,6 +577,8 @@ def producto_nuevo():
         inventario.nivelar(producto)  # el stock inicial es su primer lote
         db.session.commit()
         flash('✅ Producto creado exitosamente.', 'success')
+        if request.args.get('volver') == 'compra':
+            return redirect(url_for('compra_nueva'))
         return redirect(url_for('productos_lista'))
     return render_template('productos/formulario.html', producto=None, laboratorios=laboratorios_usados())
 
@@ -607,7 +620,7 @@ def producto_editar(id):
         if corregir_ventas or abs(costo - producto.precio_compra) > 0.00001:  # el formulario redondea a 6 decimales
             cambiar_costo(producto, costo, corregir_ventas)
         producto.precio_venta = float(request.form['precio_venta'])
-        producto.stock_minimo = int(request.form.get('stock_minimo', 5))
+        producto.stock_minimo = max(0, request.form.get('stock_minimo', type=int, default=producto.stock_minimo))
         producto.precio_blister = precio_blister
         producto.precio_caja = precio_caja
         producto.unidades_por_blister = unidades_por_blister
@@ -628,7 +641,7 @@ def editar_lote_unico(producto, fecha_vencimiento):
     codigo = request.form.get('lote', '').strip()
     # Solo la diferencia que escribió el usuario: pudo haber ventas mientras editaba
     visto = request.form.get('stock_visto', type=int, default=antes)
-    nuevo = max(0, antes + request.form.get('stock', type=int, default=0) - visto)
+    nuevo = max(0, antes + request.form.get('stock', type=int, default=visto) - visto)  # vacío: no cambia
     if antes == 0 and nuevo > 0:
         inventario.ingresar(producto, nuevo, codigo, fecha_vencimiento)
     else:
@@ -735,11 +748,11 @@ def agregar_lineas(venta, items, previas=None):
             unidades_descontadas=unidades,
             presentacion=presentacion,
             precio_unitario=precio,
-            subtotal=cantidad * precio,
+            subtotal=round(cantidad * precio, 2),
             costo_unitario=previas['costos'].get(producto.id, producto.precio_compra),
             lotes=inventario.descontar(producto, unidades, previas['lotes'].get(producto.id))
         ))
-        total += cantidad * precio
+        total += venta.detalles[-1].subtotal
     return total
 
 
@@ -820,7 +833,7 @@ def venta_nueva():
             db.session.rollback()
             return jsonify({'error': str(e)}), 400
 
-        total_final = total_venta * (1 - venta.descuento / 100)
+        total_final = round(total_venta * (1 - venta.descuento / 100), 2)
         venta.total = total_final
         db.session.commit()
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
@@ -878,7 +891,7 @@ def venta_editar(id):
             db.session.rollback()
             return jsonify({'error': str(e)}), 400
 
-        total_final = total_venta * (1 - venta.descuento / 100)
+        total_final = round(total_venta * (1 - venta.descuento / 100), 2)
         venta.total = total_final
         db.session.flush()
         despues = describir_venta(venta)
@@ -905,7 +918,7 @@ def venta_editar(id):
         'stock': d.producto.stock - vencidas.get(d.producto_id, 0) + unidades_en_venta[d.producto_id]
     } for d in venta.detalles]
 
-    return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=json.dumps(carrito_actual),
+    return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=carrito_actual,
                            vencidas=vencidas, unidades_en_venta=unidades_en_venta, factores_venta=factores_venta,
                            descuento_max=100 if current_user.is_admin else max(current_user.descuento_max, venta.descuento))
 
@@ -1210,15 +1223,57 @@ def caja_salida_anular(id):
 @app.route('/compras')
 @solo_admin
 def compras_lista():
-    compras = Compra.query.order_by(Compra.fecha.desc()).all()
+    todas = Compra.query.options(selectinload(Compra.detalles), selectinload(Compra.pagos)).order_by(Compra.fecha.desc())
     deudas = {}
-    for c in compras:
+    for c in todas.filter(Compra.credito, Compra.anulada.is_(False)):
         if c.saldo > 0:
             nombre = (c.proveedor or 'Proveedor General').strip()
             total, vence = deudas.get(nombre, (0.0, None))
             deudas[nombre] = (total + c.saldo, min(filter(None, (vence, c.vence_pago)), default=None))
-    return render_template('compras/lista.html', compras=compras, hoy=date.today(),
+
+    filtros = {k: request.args.get(k, '').strip() for k in ('buscar', 'desde', 'hasta', 'estado')}
+    consulta = todas
+    if filtros['buscar']:
+        texto = f"%{filtros['buscar']}%"
+        consulta = consulta.filter(or_(
+            Compra.proveedor.ilike(texto), Compra.documento.ilike(texto),
+            Compra.detalles.any(DetalleCompra.producto.has(Producto.nombre.ilike(texto)))))
+    try:
+        desde, hasta = leer_fecha(filtros['desde']), leer_fecha(filtros['hasta'])
+    except ValueError as e:
+        flash(str(e), 'danger')
+        desde = hasta = None
+    if desde:
+        consulta = consulta.filter(Compra.fecha >= datetime.combine(desde, datetime.min.time()))
+    if hasta:
+        consulta = consulta.filter(Compra.fecha <= datetime.combine(hasta, datetime.max.time()))
+    compras = consulta.all()
+    if filtros['estado'] == 'debe':
+        compras = [c for c in compras if c.saldo > 0]
+    return render_template('compras/lista.html', compras=compras, hoy=date.today(), filtros=filtros,
+                           total=sum(c.total for c in compras if not c.anulada),
                            deudas=sorted(deudas.items(), key=lambda d: -d[1][0]))
+
+
+def proveedores_usados():
+    return [p for p, in db.session.query(Compra.proveedor).distinct().order_by(Compra.proveedor) if p]
+
+
+def leer_proveedor(texto):
+    """Nombre del proveedor; si ya existe con otras mayúsculas o espacios, usa el registrado."""
+    nombre = ' '.join((texto or '').split())[:200] or 'Proveedor General'
+    return next((p for p in proveedores_usados() if ' '.join(p.split()).casefold() == nombre.casefold()), nombre)
+
+
+def leer_documento(texto, proveedor, compra_id=None):
+    """N° de factura o boleta del proveedor. Avisa si esa compra ya se registró."""
+    documento = ' '.join((texto or '').split()).upper()[:50] or None
+    if documento and proveedor != 'Proveedor General':
+        repetida = Compra.query.filter(Compra.documento == documento, Compra.proveedor == proveedor,
+                                       Compra.anulada.is_(False), Compra.id != (compra_id or 0)).first()
+        if repetida:
+            raise ValueError(f'Ya registraste el documento {documento} de {proveedor} en la compra #{repetida.id}.')
+    return documento
 
 
 def leer_precio(valor):
@@ -1247,14 +1302,15 @@ def compra_nueva():
         return jsonify({'success': True, 'compra_id': compra.id, 'total': compra.total})
 
     productos = Producto.query.filter_by(activo=True).order_by(Producto.nombre).all()
-    proveedores = [p for p, in db.session.query(Compra.proveedor).distinct().order_by(Compra.proveedor) if p]
-    return render_template('compras/nueva.html', productos=productos, proveedores=proveedores)
+    return render_template('compras/nueva.html', productos=productos, hoy=date.today(), proveedores=proveedores_usados())
 
 
 def registrar_compra(data):
     credito = bool(data.get('credito'))
+    proveedor = leer_proveedor(data.get('proveedor'))
     compra = Compra(
-        proveedor=(data.get('proveedor') or '').strip() or 'Proveedor General',
+        proveedor=proveedor,
+        documento=leer_documento(data.get('documento'), proveedor),
         total=0,
         credito=credito,
         vence_pago=leer_fecha(data.get('vence_pago')) if credito else None
@@ -1276,7 +1332,7 @@ def registrar_compra(data):
             presentacion=presentacion,
             unidades_ingresadas=cantidad * factor,
             precio_unitario=precio,
-            subtotal=cantidad * precio
+            subtotal=round(cantidad * precio, 2)
         )
         compra.detalles.append(detalle)
         db.session.flush()
@@ -1285,7 +1341,8 @@ def registrar_compra(data):
         # Las bonificaciones (precio cero) no cambian el costo
         if data.get('actualizar_costos', True) and precio > 0:
             costos[producto] = precio / factor
-        compra.total += detalle.subtotal
+            detalle.costo_anterior = producto.precio_compra
+        compra.total = round(compra.total + detalle.subtotal, 2)
     for producto, costo in costos.items():
         cambiar_costo(producto, costo, corregir_ventas=producto.costo_por_revisar)
     return compra
@@ -1294,7 +1351,9 @@ def registrar_compra(data):
 @app.route('/compras/<int:id>')
 @solo_admin
 def compra_detalle(id):
-    return render_template('compras/detalle.html', compra=Compra.query.get_or_404(id))
+    if request.args.get('registrada') == '1':
+        flash('✅ Compra registrada. El stock ya está actualizado.', 'success')
+    return render_template('compras/detalle.html', compra=Compra.query.get_or_404(id), proveedores=proveedores_usados())
 
 
 @app.route('/compras/<int:id>/<accion>', methods=['POST'])
@@ -1320,25 +1379,37 @@ def compra_accion(id, accion):
 def describir_compra(compra):
     lineas = [f"{d.cantidad} {d.presentacion or 'Unidad'} {d.producto.nombre} a S/.{d.precio_unitario:.2f}"
               + (f', {d.lote.descripcion}' if d.lote else '') for d in compra.detalles]
-    return (f"S/.{compra.total:.2f}, {compra.proveedor}, {'al crédito' if compra.credito else 'pagada'}: "
+    return (f"S/.{compra.total:.2f}, {compra.proveedor}{', ' + compra.documento if compra.documento else ''}, {'al crédito' if compra.credito else 'pagada'}: "
             + '; '.join(lineas))
+
+
+def quitar_linea(compra, detalle):
+    """Saca del stock lo que ingresó una línea. Lanza ValueError si ya se usó parte."""
+    producto = detalle.producto
+    inventario.nivelar(producto)
+    if detalle.lote.cantidad < detalle.unidades_ingresadas:
+        raise ValueError(f'No se puede quitar {producto.nombre}: ya se usaron unidades de ese lote.')
+    detalle.lote.cantidad -= detalle.unidades_ingresadas
+    inventario.sincronizar(producto)
+    if detalle.costo_anterior is not None:  # vuelve el costo que tenía antes de esta compra
+        corregir_costo(producto, detalle.costo_unidad, detalle.costo_anterior, compra.fecha)
 
 
 def corregir_compra(compra):
     antes = describir_compra(compra)
-    for d in compra.detalles:
+    for d in list(compra.detalles):
         producto = d.producto
         factor = (d.unidades_ingresadas or d.cantidad) / d.cantidad
         precio = leer_precio(request.form.get(f'precio_{d.id}'))
-        # Si el costo del producto venía de esta línea, se corrige también
-        if d.lote and precio > 0 and abs(precio - d.precio_unitario) > 0.00001 \
-                and abs(producto.precio_compra - d.precio_unitario / factor) < 0.00001:
-            cambiar_costo(producto, precio / factor)
-        d.precio_unitario = precio
         if d.lote:  # las compras anteriores a los lotes solo corrigen el precio
             cantidad = request.form.get(f'cantidad_{d.id}', type=int)
-            if not cantidad or cantidad < 1:
-                raise ValueError('La cantidad debe ser un número entero mayor que cero.')
+            if cantidad is None or cantidad < 0:
+                raise ValueError('La cantidad debe ser un número entero, cero o mayor.')
+            if cantidad == 0:
+                quitar_linea(compra, d)
+                d.lote.detalle_compra_id = None
+                compra.detalles.remove(d)
+                continue
             inventario.nivelar(producto)
             unidades = round(cantidad * factor)
             d.lote.cantidad += unidades - d.unidades_ingresadas
@@ -1349,12 +1420,18 @@ def corregir_compra(compra):
             d.lote.codigo = request.form.get(f'lote_{d.id}', '').strip()[:100] or None
             d.lote.fecha_vencimiento = leer_fecha(request.form.get(f'vence_{d.id}'))
             inventario.sincronizar(producto)
-        d.subtotal = d.cantidad * d.precio_unitario
-    compra.proveedor = request.form.get('proveedor', '').strip()[:200] or 'Proveedor General'
+        if precio > 0 and abs(precio - d.precio_unitario) > 0.00001 and d.costo_anterior is not None:
+            corregir_costo(producto, d.precio_unitario / factor, precio / factor, compra.fecha)
+        d.precio_unitario = precio
+        d.subtotal = round(d.cantidad * precio, 2)
+    if not compra.detalles:
+        raise ValueError('La compra quedaría sin productos. Usa "Anular compra".')
+    compra.proveedor = leer_proveedor(request.form.get('proveedor'))
+    compra.documento = leer_documento(request.form.get('documento'), compra.proveedor, compra.id)
     compra.credito = request.form.get('credito') == '1'
     compra.vence_pago = leer_fecha(request.form.get('vence_pago')) if compra.credito else None
-    compra.total = sum(d.subtotal for d in compra.detalles)
-    if compra.pagos and (not compra.credito or round(compra.total, 2) < compra.pagado):
+    compra.total = round(sum(d.subtotal for d in compra.detalles), 2)
+    if compra.pagos and (not compra.credito or compra.total < compra.pagado):
         raise ValueError(f'Esta compra ya tiene pagos por S/.{compra.pagado:.2f}. Anula primero los pagos que sobren.')
     despues = describir_compra(compra)
     if despues != antes:
@@ -1368,14 +1445,10 @@ def anular_compra(compra):
     for d in compra.detalles:
         if not d.lote:
             raise ValueError('Esta compra es anterior a los lotes y no se puede anular. Ajusta el stock en cada producto.')
-        inventario.nivelar(d.producto)
-        if d.lote.cantidad < d.unidades_ingresadas:
-            raise ValueError(f'No se puede anular: ya se usaron unidades del lote de {d.producto.nombre}.')
-        d.lote.cantidad -= d.unidades_ingresadas
-        inventario.sincronizar(d.producto)
+        quitar_linea(compra, d)
     compra.anulada = True
     registrar_cambio('Compra anulada', f'Compra #{compra.id}\n{describir_compra(compra)}')
-    return 'Compra anulada y stock descontado. Revisa el costo de sus productos si esta compra lo cambió.'
+    return 'Compra anulada: se descontó su stock y se deshizo el cambio de costo de sus productos.'
 
 
 def pagar_compra(compra):

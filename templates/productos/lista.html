@@ -122,7 +122,8 @@
                                 </a>
                                 {% if not desactivados %}
                                 <button type="button" class="btn btn-danger btn-sm" title="Eliminar"
-                                    onclick="confirmarEliminar('{{ p.nombre }}', '{{ url_for('producto_eliminar', id=p.id) }}')">
+                                    data-nombre="{{ p.nombre }}" data-url="{{ url_for('producto_eliminar', id=p.id) }}"
+                                    onclick="confirmarEliminar(this.dataset.nombre, this.dataset.url)">
                                     <i class="bi bi-trash"></i>
                                 </button>
                                 {% endif %}
