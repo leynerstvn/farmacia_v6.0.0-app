@@ -41,6 +41,11 @@ class Producto(db.Model):
     def stock_bajo(self):
         return self.stock <= self.stock_minimo
 
+    @property
+    def costo_por_revisar(self):
+        """El costo por unidad supera al precio por unidad: quizá se ingresó el de un blíster o caja."""
+        return self.categoria == 'Medicamentos' and self.precio_compra > self.precio_venta
+
     def unidades_de(self, presentacion):
         """Unidades físicas que contiene una presentación de este producto."""
         if presentacion == 'Blíster':

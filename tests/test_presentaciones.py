@@ -157,6 +157,22 @@ class PresentacionesTest(unittest.TestCase):
         db.session.expire_all()
         self.assertEqual((nuevo.unidades_por_blister, nuevo.unidades_por_caja), (12, 36))
 
+    def test_costo_por_presentacion_y_aviso(self):
+        self.c.post('/productos/nuevo', data=self.form(precio_compra='30', stock='1'))
+        x = Producto.query.filter_by(nombre='X').one()
+        self.assertTrue(x.costo_por_revisar)
+        html = self.c.get('/productos?revisar=1').text
+        self.assertIn('<strong>X</strong>', html)
+        self.assertNotIn('Ibuprofeno', html)
+        for por, esperado in (('Caja', 30 / 64), ('Blíster', 30 / 8), ('Unidad', 30)):
+            self.c.post(f'/productos/{x.id}/editar', data=self.form(
+                precio_compra='30', precio_compra_por=por, unidades_por_blister='8', unidades_por_caja='64'))
+            db.session.expire_all()
+            self.assertAlmostEqual(x.precio_compra, esperado)
+        self.c.get('/logout')
+        self.c.post('/login', data={'email': 'usuario@farmacia.com', 'password': 'usuario123'})
+        self.assertNotIn('aviso-costos', self.c.get('/productos').text)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -56,6 +56,13 @@ def validar_item(item):
     return cantidad, presentacion
 
 
+def leer_precio_compra(unidades_por_blister, unidades_por_caja):
+    """Costo por unidad a partir del costo ingresado por unidad, blíster o caja."""
+    divisor = {'Blíster': unidades_por_blister, 'Caja': unidades_por_caja}.get(
+        request.form.get('precio_compra_por'), 1)
+    return float(request.form['precio_compra']) / divisor
+
+
 def leer_unidades(campo, actual):
     """Lee unidades por presentación del formulario; si no viene el campo conserva el valor actual."""
     valor = request.form.get(campo)
@@ -211,7 +218,14 @@ def productos_lista():
         )).all()
     else:
         productos = Producto.query.order_by(Producto.nombre).all()
-    return render_template('productos/lista.html', productos=productos, buscar=buscar)
+
+    # El costo solo lo ven los administradores
+    revisar = current_user.is_admin and request.args.get('revisar') == '1'
+    num_por_revisar = sum(p.costo_por_revisar for p in productos) if current_user.is_admin else 0
+    if revisar:
+        productos = [p for p in productos if p.costo_por_revisar]
+    return render_template('productos/lista.html', productos=productos, buscar=buscar,
+                           revisar=revisar, num_por_revisar=num_por_revisar)
 
 
 @app.route('/productos/nuevo', methods=['GET', 'POST'])
@@ -246,7 +260,7 @@ def producto_nuevo():
             categoria=request.form.get('categoria', 'General'),
             lote=request.form.get('lote', ''),
             codigo_barras=request.form.get('codigo_barras', ''),
-            precio_compra=float(request.form['precio_compra']),
+            precio_compra=leer_precio_compra(unidades_por_blister, unidades_por_caja),
             precio_venta=float(request.form['precio_venta']),
             stock=int(request.form.get('stock', 0)),
             stock_minimo=int(request.form.get('stock_minimo', 5)),
@@ -295,7 +309,7 @@ def producto_editar(id):
         producto.categoria = request.form.get('categoria', 'General')
         producto.lote = request.form.get('lote', '')
         producto.codigo_barras = request.form.get('codigo_barras', '')
-        producto.precio_compra = float(request.form['precio_compra'])
+        producto.precio_compra = leer_precio_compra(unidades_por_blister, unidades_por_caja)
         producto.precio_venta = float(request.form['precio_venta'])
         producto.stock = int(request.form.get('stock', 0))
         producto.stock_minimo = int(request.form.get('stock_minimo', 5))

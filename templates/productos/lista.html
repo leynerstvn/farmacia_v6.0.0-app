@@ -25,6 +25,18 @@
     </div>
 </div>
 
+{% if revisar or num_por_revisar %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center" id="aviso-costos">
+    <span><i class="bi bi-exclamation-triangle me-2"></i>{{ num_por_revisar }} medicamento(s) con costo por unidad mayor
+        que su precio de venta. Quizá se ingresó el costo del blíster o de la caja.</span>
+    {% if revisar %}
+    <a href="{{ url_for('productos_lista') }}" class="btn btn-sm btn-dark">Ver todos</a>
+    {% else %}
+    <a href="{{ url_for('productos_lista', revisar=1, buscar=buscar or None) }}" class="btn btn-sm btn-dark">Revisar</a>
+    {% endif %}
+</div>
+{% endif %}
+
 <div class="card">
     <div class="card-body p-0">
         {% if productos %}
@@ -67,7 +79,8 @@
                                 p.categoria }}</span></td>
                         <td><small class="text-muted">{{ p.lote if p.lote else '-' }}</small></td>
                         {% if current_user.is_admin %}
-                        <td>S/.{{ "%.2f"|format(p.precio_compra) }}</td>
+                        <td>S/.{{ "%.2f"|format(p.precio_compra) }}{% if p.costo_por_revisar %}
+                            <i class="bi bi-exclamation-triangle text-warning" title="Revisar: el costo por unidad supera el precio de venta"></i>{% endif %}</td>
                         {% endif %}
                         <td><strong>S/.{{ "%.2f"|format(p.precio_venta) }}</strong></td>
                         <td>{{ p.stock }}</td>

@@ -56,10 +56,18 @@
                                 placeholder="Ej: 775123456789" id="input-codigo-barras">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label" id="label-precio-compra">Precio de Compra (S/.) *</label>
-                            <input type="number" name="precio_compra" class="form-control" step="0.01" min="0" required
-                                value="{{ producto.precio_compra if producto else '' }}" placeholder="0.00"
-                                id="input-precio-compra">
+                            <label class="form-label">Precio de Compra (S/.) *</label>
+                            <div class="input-group">
+                                <input type="number" name="precio_compra" class="form-control" step="any" min="0" required
+                                    value="{{ producto.precio_compra|round(6) if producto else '' }}" placeholder="0.00"
+                                    id="input-precio-compra">
+                                <select name="precio_compra_por" class="form-select" id="select-compra-por" style="max-width: 130px;">
+                                    <option value="Unidad">por unidad</option>
+                                    <option value="Blíster">por blíster</option>
+                                    <option value="Caja">por caja</option>
+                                </select>
+                            </div>
+                            <small class="text-white-50" id="costo-por-unidad"></small>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label" id="label-precio-venta">Precio de Venta (S/.) *</label>
@@ -150,20 +158,32 @@
         const categoria = document.getElementById('select-categoria').value;
         const seccion = document.getElementById('seccion-presentaciones');
         const labelPrecio = document.getElementById('label-precio-venta');
-        const labelCompra = document.getElementById('label-precio-compra');
         // Ocultos no se envían ni bloquean el formulario
         document.querySelectorAll('.input-unidades').forEach(i => i.disabled = categoria !== 'Medicamentos');
+        const compraPor = document.getElementById('select-compra-por');
+        compraPor.disabled = categoria !== 'Medicamentos';
+        compraPor.style.display = compraPor.disabled ? 'none' : '';
+        mostrarCostoPorUnidad();
         
         if (categoria === 'Medicamentos') {
             seccion.style.display = 'block';
             labelPrecio.innerHTML = '<i class="bi bi-capsule me-1"></i>Precio por Unidad (S/.) *';
-            labelCompra.textContent = 'Precio de Compra por Unidad (S/.) *';
         } else {
             seccion.style.display = 'none';
             labelPrecio.textContent = 'Precio de Venta (S/.) *';
-            labelCompra.textContent = 'Precio de Compra (S/.) *';
         }
     }
+
+    // Muestra a cuánto equivale por unidad el costo de un blíster o una caja
+    function mostrarCostoPorUnidad() {
+        const compraPor = document.getElementById('select-compra-por');
+        const campo = { 'Blíster': 'input-unidades-blister', 'Caja': 'input-unidades-caja' }[compraPor.value];
+        const unidades = campo ? parseInt(document.getElementById(campo).value) : 0;
+        const precio = parseFloat(document.getElementById('input-precio-compra').value);
+        document.getElementById('costo-por-unidad').textContent = !compraPor.disabled && unidades > 0 && precio >= 0
+            ? `Equivale a S/.${(precio / unidades).toFixed(4)} por unidad (${unidades} unidades). Se guardará por unidad.` : '';
+    }
+    document.getElementById('form-producto').addEventListener('input', mostrarCostoPorUnidad);
 
     document.getElementById('select-categoria').addEventListener('change', togglePresentaciones);
     
