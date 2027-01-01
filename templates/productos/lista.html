@@ -22,7 +22,7 @@
     <div class="col-md-6">
         <form method="GET" class="search-bar">
             <i class="bi bi-search"></i>
-            <input type="text" name="buscar" class="form-control" placeholder="Buscar por producto o categoría..."
+            <input type="text" name="buscar" class="form-control" placeholder="Buscar por producto, categoría o laboratorio..."
                 value="{{ buscar }}" id="input-buscar-producto">
         </form>
     </div>
@@ -74,6 +74,9 @@
                                 {% if p.descripcion %}
                                 <br><small class="text-muted">{{ p.descripcion[:50] }}{{ '...' if p.descripcion|length >
                                     50 }}</small>
+                                {% endif %}
+                                {% if p.laboratorio %}
+                                <br><small class="text-muted">Lab. {{ p.laboratorio }}</small>
                                 {% endif %}
                             </div>
                         </td>

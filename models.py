@@ -18,6 +18,7 @@ class Producto(db.Model):
     nombre = db.Column(db.String(200), nullable=False)
     descripcion = db.Column(db.Text, nullable=True)
     categoria = db.Column(db.String(100), nullable=True, default='General')
+    laboratorio = db.Column(db.String(100), nullable=True)  # solo medicamentos
     lote = db.Column(db.String(100), nullable=True)
     codigo_barras = db.Column(db.String(100), nullable=True, index=True)
     precio_compra = db.Column(db.Float, nullable=False, default=0.0)
