@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Reposición{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-clipboard-check me-2"></i>Reposición</h1>
+        <span class="breadcrumb">Qué comprar, según lo que vendiste</span>
+    </div>
+    {% if lista %}
+    <a href="{{ url_for('reposicion', dias=dias, cobertura=cobertura, excel=1) }}" class="btn btn-outline-success">
+        <i class="bi bi-file-earmark-excel"></i> Exportar a Excel
+    </a>
+    {% endif %}
+</div>
+
+<form method="GET" class="row g-3 align-items-end mb-4">
+    <div class="col-md-3">
+        <label class="form-label" for="input-dias">Ventas de los últimos (días)</label>
+        <input type="number" name="dias" id="input-dias" class="form-control" min="1" max="365" value="{{ dias }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label" for="input-cobertura">Comprar para (días)</label>
+        <input type="number" name="cobertura" id="input-cobertura" class="form-control" min="1" max="365" value="{{ cobertura }}">
+    </div>
+    <div class="col-md-3"><button type="submit" class="btn btn-primary">Calcular</button></div>
+</form>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if lista %}
+        <div class="table-responsive">
+            <table class="table" id="tabla-reposicion">
+                <thead>
+                    <tr><th>Producto</th><th>Disponible</th><th>Vendido</th><th>Alcanza para</th><th>Comprar</th><th>Costo aprox.</th><th>Último proveedor</th></tr>
+                </thead>
+                <tbody>
+                    {% for r in lista %}
+                    <tr>
+                        <td><strong>{{ r.producto.nombre }}</strong></td>
+                        <td>{{ r.disponible }}</td>
+                        <td>{{ r.vendido }}</td>
+                        <td>{% if r.dias_restantes is none %}-{% else %}<span class="{{ 'text-danger' if r.dias_restantes < 7 }}">{{ r.dias_restantes }} días</span>{% endif %}</td>
+                        <td><strong>{{ r.sugerido }} unid.</strong>{% if r.cajas %}<small class="d-block text-muted">{{ r.cajas }} caja(s) x{{ r.producto.unidades_por_caja }}</small>{% endif %}</td>
+                        <td>S/.{{ "%.2f"|format(r.costo) }}</td>
+                        <td>{{ r.proveedor or '-' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot><tr><td colspan="5"><strong>Total aproximado</strong></td><td colspan="2"><strong>S/.{{ "%.2f"|format(lista|sum(attribute='costo')) }}</strong></td></tr></tfoot>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-check-circle"></i><h5>No hace falta comprar nada</h5></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

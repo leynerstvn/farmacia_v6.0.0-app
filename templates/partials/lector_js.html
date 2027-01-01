@@ -1,0 +1,27 @@
+<script>
+    // Un lector de código de barras escribe el código y pulsa Enter: el producto se agrega solo.
+    // Al escribir a mano, Enter agrega el producto si la búsqueda deja uno solo.
+    function activarLector(input, selector, seleccionar) {
+        const aviso = document.getElementById('aviso-lector');
+        input.addEventListener('input', () => { aviso.textContent = ''; });
+        input.addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const codigo = input.value.trim().toLowerCase();
+            if (!codigo) return;
+            const items = Array.from(document.querySelectorAll(selector));
+            let encontrados = items.filter(i => (i.dataset.codigo || '').trim().toLowerCase() === codigo);
+            if (!encontrados.length) encontrados = items.filter(i => i.style.display !== 'none');
+            if (encontrados.length !== 1) {
+                aviso.textContent = encontrados.length
+                    ? `Hay ${encontrados.length} productos que coinciden. Elige uno de la lista.`
+                    : `No se encontró "${input.value.trim()}" o no tiene stock.`;
+                input.select();
+                return;
+            }
+            input.value = '';
+            input.dispatchEvent(new Event('input'));
+            seleccionar(encontrados[0]);
+        });
+    }
+</script>

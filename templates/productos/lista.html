@@ -8,6 +8,9 @@
         <span class="breadcrumb">Gestión de inventario</span>
     </div>
     {% if current_user.is_admin %}
+    <a href="{{ url_for('productos_lista', desactivados=None if desactivados else 1) }}" class="btn btn-outline-light ms-auto me-2">
+        {{ 'Ver activos' if desactivados else 'Ver desactivados' }}
+    </a>
     <a href="{{ url_for('producto_nuevo') }}" class="btn btn-primary" id="btn-nuevo-producto">
         <i class="bi bi-plus-lg"></i> Nuevo Producto
     </a>
@@ -101,14 +104,25 @@
                         {% if current_user.is_admin %}
                         <td>
                             <div class="d-flex gap-1">
+                                {% if desactivados %}
+                                <form method="POST" action="{{ url_for('producto_activar', id=p.id) }}">
+                                    <button type="submit" class="btn btn-success btn-sm">Activar</button>
+                                </form>
+                                {% endif %}
+                                <a href="{{ url_for('producto_lotes', id=p.id) }}" class="btn btn-outline-light btn-sm"
+                                    title="Lotes y vencimientos">
+                                    <i class="bi bi-layers"></i>
+                                </a>
                                 <a href="{{ url_for('producto_editar', id=p.id) }}" class="btn btn-outline-light btn-sm"
                                     title="Editar">
                                     <i class="bi bi-pencil"></i>
                                 </a>
+                                {% if not desactivados %}
                                 <button type="button" class="btn btn-danger btn-sm" title="Eliminar"
                                     onclick="confirmarEliminar('{{ p.nombre }}', '{{ url_for('producto_eliminar', id=p.id) }}')">
                                     <i class="bi bi-trash"></i>
                                 </button>
+                                {% endif %}
                             </div>
                         </td>
                         {% endif %}
@@ -146,8 +160,8 @@
                 <p style="font-size: 15px;">¿Estás seguro de que deseas eliminar el producto <strong
                         id="nombre-producto-eliminar"></strong>?</p>
                 <div class="alert alert-danger py-2 px-3" style="font-size: 13px;">
-                    <i class="bi bi-info-circle me-1"></i> Esta acción no se puede deshacer. Se eliminarán todos los
-                    datos asociados a este producto.
+                    <i class="bi bi-info-circle me-1"></i> Si tiene ventas o compras, solo se desactivará: deja
+                    de venderse y su historial se conserva. Si nunca se usó, se eliminará por completo.
                 </div>
             </div>
             <div class="modal-footer border-0 pt-0">

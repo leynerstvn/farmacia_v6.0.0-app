@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Respaldos{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-shield-check me-2"></i>Respaldos</h1>
+        <span class="breadcrumb">Se crea una copia con la primera visita de cada día y se guardan las últimas 14</span>
+    </div>
+    {% if disponible %}
+    <form method="POST"><button type="submit" class="btn btn-primary" id="btn-respaldar"><i class="bi bi-plus-lg"></i> Crear copia ahora</button></form>
+    {% endif %}
+</div>
+
+<p class="text-white-50">Estas copias están en el mismo servidor. Descarga una de vez en cuando y guárdala en otro lugar, sin compartirla:
+    contiene todos los datos de la farmacia.</p>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if copias %}
+        <table class="table" id="tabla-respaldos">
+            <thead><tr><th>Fecha</th><th>Archivo</th><th>Tamaño</th><th></th></tr></thead>
+            <tbody>
+                {% for c in copias %}
+                <tr>
+                    <td>{{ c.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td>{{ c.nombre }}</td>
+                    <td>{{ "%.1f"|format(c.mb) }} MB</td>
+                    <td><a href="{{ url_for('respaldo_descargar', nombre=c.nombre) }}" class="btn btn-primary btn-sm"><i class="bi bi-download"></i> Descargar</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-shield"></i><h5>{{ 'Aún no hay copias' if disponible else 'Los respaldos automáticos solo funcionan con SQLite' }}</h5></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -57,6 +57,11 @@
                     <i class="bi bi-truck"></i>
                     Compras
                 </a>
+                <a href="{{ url_for('reposicion') }}"
+                    class="nav-link {% if request.endpoint == 'reposicion' %}active{% endif %}" id="nav-reposicion">
+                    <i class="bi bi-clipboard-check"></i>
+                    Reposición
+                </a>
                 {% endif %}
             </div>
             {% if current_user.is_admin %}
@@ -71,6 +76,11 @@
                     class="nav-link {% if request.endpoint == 'registro' %}active{% endif %}" id="nav-registro">
                     <i class="bi bi-journal-text"></i>
                     Registro de cambios
+                </a>
+                <a href="{{ url_for('respaldos_lista') }}"
+                    class="nav-link {% if request.endpoint == 'respaldos_lista' %}active{% endif %}" id="nav-respaldos">
+                    <i class="bi bi-shield-check"></i>
+                    Respaldos
                 </a>
             </div>
             {% endif %}

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Compra #{{ compra.id }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-truck me-2"></i>Compra #{{ compra.id }}
+            {% if compra.anulada %}<span class="badge bg-secondary">Anulada</span>{% endif %}</h1>
+        <span class="breadcrumb">{{ compra.fecha.strftime('%d/%m/%Y %H:%M') }} · Total S/.{{ "%.2f"|format(compra.total) }}</span>
+    </div>
+    <a href="{{ url_for('compras_lista') }}" class="btn btn-outline-light"><i class="bi bi-arrow-left"></i> Volver</a>
+</div>
+
+<form method="POST" action="{{ url_for('compra_accion', id=compra.id, accion='corregir') }}" id="form-corregir">
+    <fieldset {{ 'disabled' if compra.anulada }}>
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <label class="form-label" for="input-proveedor">Proveedor</label>
+                        <input type="text" name="proveedor" id="input-proveedor" class="form-control" maxlength="200" value="{{ compra.proveedor or '' }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="select-credito">Pago</label>
+                        <select name="credito" id="select-credito" class="form-select">
+                            <option value="0">Ya pagada</option>
+                            <option value="1" {{ 'selected' if compra.credito }}>Al crédito</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="input-vence-pago">Pagar hasta</label>
+                        <input type="date" name="vence_pago" id="input-vence-pago" class="form-control" value="{{ compra.vence_pago or '' }}">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card mb-4">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table" id="tabla-detalle-compra">
+                        <thead>
+                            <tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Lote</th><th>Vencimiento</th><th>Quedan</th><th>Subtotal</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for d in compra.detalles %}
+                            <tr>
+                                <td><strong>{{ d.producto.nombre }}</strong><small class="d-block text-muted">{{ d.presentacion or 'Unidad' }}{% if d.unidades_ingresadas and d.unidades_ingresadas != d.cantidad %} x{{ d.unidades_ingresadas // d.cantidad }}{% endif %}</small></td>
+                                <td><input type="number" name="cantidad_{{ d.id }}" class="form-control form-control-sm" style="width: 90px;" min="1" required
+                                        aria-label="Cantidad" value="{{ d.cantidad }}" {{ 'disabled' if not d.lote }}></td>
+                                <td><input type="number" name="precio_{{ d.id }}" class="form-control form-control-sm" style="width: 110px;" min="0" step="any" required
+                                        aria-label="Precio" value="{{ d.precio_unitario }}"></td>
+                                <td><input type="text" name="lote_{{ d.id }}" class="form-control form-control-sm" style="width: 130px;" maxlength="100"
+                                        aria-label="Lote" value="{{ d.lote.codigo or '' if d.lote else '' }}" {{ 'disabled' if not d.lote }}></td>
+                                <td><input type="date" name="vence_{{ d.id }}" class="form-control form-control-sm" aria-label="Vencimiento"
+                                        value="{{ d.lote.fecha_vencimiento or '' if d.lote else '' }}" {{ 'disabled' if not d.lote }}></td>
+                                <td>{{ d.lote.cantidad if d.lote else '-' }}</td>
+                                <td>S/.{{ "%.2f"|format(d.subtotal) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </fieldset>
+</form>
+
+{% if not compra.anulada %}
+<div class="d-flex gap-2 mb-4">
+    <button type="submit" form="form-corregir" class="btn btn-primary"><i class="bi bi-save"></i> Guardar correcciones</button>
+    <form method="POST" action="{{ url_for('compra_accion', id=compra.id, accion='anular') }}"
+        onsubmit="return confirm('¿Anular esta compra? Se descontarán del stock sus unidades y no se puede deshacer.');">
+        <button type="submit" class="btn btn-danger" id="btn-anular-compra"><i class="bi bi-x-circle"></i> Anular compra</button>
+    </form>
+</div>
+
+{% if compra.credito %}
+<div class="card">
+    <div class="card-header"><i class="bi bi-wallet2 me-2"></i>Pagos · Debes S/.{{ "%.2f"|format(compra.saldo) }}</div>
+    <div class="card-body">
+        {% for p in compra.pagos %}
+        <div class="d-flex align-items-center gap-2 mb-2 text-white">
+            <span>{{ p.fecha.strftime('%d/%m/%Y %H:%M') }}</span><strong>S/.{{ "%.2f"|format(p.monto) }}</strong>
+            <form method="POST" action="{{ url_for('compra_pago_anular', id=p.id) }}" onsubmit="return confirm('¿Anular este pago?');">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Anular</button>
+            </form>
+        </div>
+        {% endfor %}
+        {% if compra.saldo > 0 %}
+        <form method="POST" action="{{ url_for('compra_accion', id=compra.id, accion='pagar') }}" class="row g-3 align-items-end" id="form-pago">
+            <div class="col-md-4">
+                <label class="form-label" for="input-monto">Registrar pago (S/.)</label>
+                <input type="number" name="monto" id="input-monto" class="form-control" min="0.01" max="{{ compra.saldo }}" step="0.01" required value="{{ compra.saldo }}">
+            </div>
+            <div class="col-md-4"><button type="submit" class="btn btn-success">Registrar pago</button></div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

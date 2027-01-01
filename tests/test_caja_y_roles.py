@@ -2,7 +2,7 @@
 import unittest
 
 from test_presentaciones import app, db
-from models import (DetalleCompra, DetalleVenta, Producto, RegistroCambio, SalidaCaja, Turno,
+from models import (Compra, DetalleCompra, DetalleVenta, DetalleVentaLote, Lote, PagoCompra, Producto, RegistroCambio, SalidaCaja, Turno,
                     Usuario, Venta)
 
 
@@ -11,7 +11,7 @@ class CajaYRolesTest(unittest.TestCase):
         ctx = app.app_context()
         ctx.push()
         self.addCleanup(ctx.pop)
-        for modelo in (DetalleVenta, DetalleCompra, Venta, SalidaCaja, Turno, RegistroCambio, Producto):
+        for modelo in (DetalleVentaLote, Lote, PagoCompra, DetalleVenta, DetalleCompra, Compra, Venta, SalidaCaja, Turno, RegistroCambio, Producto):
             modelo.query.delete()
         for u in Usuario.query:
             if u.email not in ('admin@farmacia.com', 'usuario@farmacia.com'):

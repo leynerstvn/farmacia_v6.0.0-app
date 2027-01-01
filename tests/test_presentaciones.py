@@ -16,11 +16,13 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_tmp.name, 'app.db')
 from app import app  # noqa: E402
 from database import db  # noqa: E402
 from actualizar_bd import migrar  # noqa: E402
-from models import Compra, DetalleCompra, DetalleVenta, Producto, Venta  # noqa: E402
+from models import Compra, DetalleCompra, DetalleVenta, DetalleVentaLote, Lote, PagoCompra, Producto, Venta  # noqa: E402
 
 ESQUEMA_ANTERIOR = """
 CREATE TABLE productos (id INTEGER PRIMARY KEY, nombre VARCHAR(200) NOT NULL, precio_compra FLOAT NOT NULL,
-    precio_venta FLOAT NOT NULL, stock INTEGER NOT NULL);
+    precio_venta FLOAT NOT NULL, stock INTEGER NOT NULL, lote VARCHAR(100), fecha_vencimiento DATE);
+CREATE TABLE compras (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
+INSERT INTO compras VALUES (1, 5);
 CREATE TABLE detalle_ventas (id INTEGER PRIMARY KEY, venta_id INTEGER NOT NULL, producto_id INTEGER NOT NULL,
     cantidad INTEGER NOT NULL, unidades_descontadas INTEGER DEFAULT 0, precio_unitario FLOAT, subtotal FLOAT);
 CREATE TABLE detalle_compras (id INTEGER PRIMARY KEY, compra_id INTEGER NOT NULL, producto_id INTEGER NOT NULL,
@@ -29,7 +31,7 @@ CREATE TABLE ventas (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
 INSERT INTO ventas VALUES (1, 27.1);
 CREATE TABLE usuarios (id INTEGER PRIMARY KEY, email VARCHAR(120) NOT NULL);
 INSERT INTO usuarios VALUES (1, 'a@b.c');
-INSERT INTO productos VALUES (1, 'Paracetamol', 0.1, 0.3, 437);
+INSERT INTO productos VALUES (1, 'Paracetamol', 0.1, 0.3, 437, 'A1', '2027-08-01'), (2, 'Gasa', 1, 2, 0, NULL, NULL);
 INSERT INTO detalle_ventas VALUES (1,1,1,3,3,0.3,0.9), (2,1,1,2,20,2.5,5), (3,1,1,1,100,20,20), (4,1,1,4,0,0.3,1.2);
 INSERT INTO detalle_compras VALUES (1,1,1,50,0.1,5);
 """
@@ -62,13 +64,15 @@ class MigracionTest(unittest.TestCase):
         self.migrar()
         self.sql("UPDATE productos SET unidades_por_blister = 8")
         self.migrar()
-        self.assertEqual(self.filas('SELECT stock, unidades_por_blister, unidades_por_caja FROM productos'),
+        self.assertEqual(self.filas('SELECT producto_id, codigo, fecha_vencimiento, cantidad FROM lotes'),
+                         [(1, 'A1', '2027-08-01', 437)])
+        self.assertEqual(self.filas('SELECT stock, unidades_por_blister, unidades_por_caja FROM productos WHERE id = 1'),
                          [(437, 8, 100)])
         self.assertEqual([f[0] for f in self.filas('SELECT presentacion FROM detalle_ventas ORDER BY id')],
                          ['Unidad', 'Blíster', 'Caja', 'Unidad'])
         self.assertEqual(self.filas('SELECT presentacion, unidades_ingresadas FROM detalle_compras'), [('Unidad', 50)])
         self.assertEqual(len(self.respaldos()), 1)
-        self.assertEqual(self.filas('SELECT stock FROM productos', self.respaldos()[0]), [(437,)])
+        self.assertEqual(self.filas('SELECT stock FROM productos WHERE id = 1', self.respaldos()[0]), [(437,)])
 
     def test_revisar_no_cambia_nada(self):
         antes = self.filas('SELECT sql FROM sqlite_master')
@@ -89,7 +93,7 @@ class PresentacionesTest(unittest.TestCase):
         ctx = app.app_context()
         ctx.push()
         self.addCleanup(ctx.pop)
-        for modelo in (DetalleVenta, DetalleCompra, Venta, Compra, Producto):
+        for modelo in (DetalleVentaLote, Lote, PagoCompra, DetalleVenta, DetalleCompra, Venta, Compra, Producto):
             modelo.query.delete()
         self.p = Producto(nombre="Ibuprofeno d'or", categoria='Medicamentos', precio_compra=0.5, precio_venta=1,
                           precio_blister=7, precio_caja=50, stock=100,
