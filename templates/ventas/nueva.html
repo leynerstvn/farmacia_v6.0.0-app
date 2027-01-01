@@ -83,13 +83,15 @@
                 <div class="search-bar mb-3">
                     <i class="bi bi-search"></i>
                     <input type="text" id="buscar-producto" class="form-control"
-                        placeholder="Buscar producto para agregar...">
+                        placeholder="Escanea el código o busca un producto..." autofocus>
                 </div>
+                <small class="text-warning d-block mb-2" id="aviso-lector"></small>
                 <div id="lista-productos" style="max-height: 400px; overflow-y: auto;">
                     {% for p in productos %}
+                    {% set vendible = p.stock - vencidas.get(p.id, 0) %}
                     <div class="cart-item producto-item" data-id="{{ p.id }}" data-nombre="{{ p.nombre }}"
-                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras|default('')|escape }}"
-                        data-precio="{{ p.precio_venta }}" data-stock="{{ p.stock }}"
+                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras or '' }}"
+                        data-precio="{{ p.precio_venta }}" data-stock="{{ vendible }}"
                         data-categoria="{{ p.categoria|default('General') }}"
                         data-precio-blister="{{ p.precio_blister or 0 }}"
                         data-precio-caja="{{ p.precio_caja or 0 }}"
@@ -109,7 +111,7 @@
                             <small>Precio: S/.{{ "%.2f"|format(p.precio_venta) }}
                                 {% if p.categoria == 'Medicamentos' and p.precio_blister %} | Blíster: S/.{{ "%.2f"|format(p.precio_blister) }}{% endif %}
                                 {% if p.categoria == 'Medicamentos' and p.precio_caja %} | Caja: S/.{{ "%.2f"|format(p.precio_caja) }}{% endif %}
-                                | Stock: {{ p.stock }}</small>
+                                | Stock: {{ vendible }}{% if vendible != p.stock %} <strong class="text-danger">({{ p.stock - vendible }} vencidas)</strong>{% endif %}</small>
                         </div>
                         <button class="btn btn-primary btn-sm">
                             <i class="bi bi-plus"></i>
@@ -188,6 +190,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include 'partials/lector_js.html' %}
 <script>
     let carrito = [];
     let metodoPagoSeleccionado = 'Efectivo';
@@ -216,6 +219,8 @@
     });
 
     // Nueva función: al hacer clic en un producto
+    activarLector(inputBuscar, '.producto-item', seleccionarProducto);
+
     function seleccionarProducto(el) {
         const id = parseInt(el.dataset.id);
         const nombre = el.dataset.nombre;

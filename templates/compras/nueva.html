@@ -28,17 +28,21 @@
                 <div class="mb-3">
                     <label class="form-label">Proveedor</label>
                     <input type="text" id="input-proveedor" class="form-control" placeholder="Nombre del proveedor"
-                        value="Proveedor General">
+                        value="Proveedor General" list="lista-proveedores" maxlength="200">
+                    <datalist id="lista-proveedores">
+                        {% for p in proveedores %}<option value="{{ p }}"></option>{% endfor %}
+                    </datalist>
                 </div>
                 <div class="search-bar mb-3">
                     <i class="bi bi-search"></i>
                     <input type="text" id="buscar-producto-compra" class="form-control"
-                        placeholder="Buscar producto...">
+                        placeholder="Escanea el código o busca un producto..." autofocus>
                 </div>
+                <small class="text-warning d-block mb-2" id="aviso-lector"></small>
                 <div id="lista-productos-compra" style="max-height: 400px; overflow-y: auto;">
                     {% for p in productos %}
                     <div class="cart-item producto-compra-item" data-nombre="{{ p.nombre }}"
-                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras|default('')|escape }}" style="cursor: pointer;"
+                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras or '' }}" style="cursor: pointer;"
                         data-id="{{ p.id }}" data-precio="{{ p.precio_compra }}"
                         data-categoria="{{ p.categoria|default('General') }}"
                         data-unidades-blister="{{ p.unidades_por_blister }}"
@@ -72,11 +76,31 @@
                 <span class="badge" style="background: var(--primary);" id="badge-items-compra">0 items</span>
             </div>
             <div class="card-body">
-                <div id="compra-items" style="max-height: 300px; overflow-y: auto;">
+                <div id="compra-items" style="max-height: 420px; overflow-y: auto;">
                     <div class="empty-state py-3" id="compra-vacia">
                         <i class="bi bi-truck" style="font-size: 40px;"></i>
                         <p class="mt-2 mb-0">Agrega productos a la compra</p>
                     </div>
+                </div>
+
+                <div class="row g-2 mt-2">
+                    <div class="col-6">
+                        <label class="form-label" for="select-credito">Pago</label>
+                        <select id="select-credito" class="form-select"
+                            onchange="document.getElementById('input-vence-pago').disabled = this.value !== '1'">
+                            <option value="0">Ya pagada</option>
+                            <option value="1">Al crédito</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" for="input-vence-pago">Pagar hasta</label>
+                        <input type="date" id="input-vence-pago" class="form-control" disabled>
+                    </div>
+                </div>
+                <div class="form-check my-2">
+                    <input type="checkbox" class="form-check-input" id="check-costos" checked>
+                    <label class="form-check-label text-white-50 small" for="check-costos">Actualizar el costo de los productos con
+                        estos precios</label>
                 </div>
 
                 <div class="cart-total">
@@ -94,6 +118,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include 'partials/lector_js.html' %}
 <script>
     let carritoCompra = [];
 
@@ -118,6 +143,8 @@
     });
 
     // precio_compra se maneja por unidad; el precio sugerido de blíster y caja se calcula con sus unidades
+    activarLector(inputBuscar, '.producto-compra-item', seleccionarCompra);
+
     function seleccionarCompra(el) {
         const producto = {
             id: parseInt(el.dataset.id),
@@ -177,7 +204,9 @@
                 precio: Math.round(producto.precio * unidades * 100) / 100,
                 cantidad: 1,
                 presentacion,
-                unidades
+                unidades,
+                lote: '',
+                vence: ''
             });
         }
         renderCompra();
@@ -197,6 +226,23 @@
             return;
         }
         renderCompra();
+    }
+
+    function fijarCantidadCompra(idx, valor) {
+        carritoCompra[idx].cantidad = Math.max(1, parseInt(valor) || 1);
+        renderCompra();
+    }
+
+    // El mismo producto puede llegar en varios lotes
+    function otroLote(idx) {
+        carritoCompra.splice(idx + 1, 0, { ...carritoCompra[idx], cantidad: 1, lote: '', vence: '' });
+        renderCompra();
+    }
+
+    function escapar(texto) {
+        const div = document.createElement('div');
+        div.textContent = texto;
+        return div.innerHTML.replace(/"/g, '&quot;');
     }
 
     function cambiarPrecioCompra(idx, nuevoPrecio) {
@@ -231,8 +277,8 @@
             total += subtotal;
             totalItems += item.cantidad;
             html += `
-                <div class="cart-item">
-                    <div class="item-info" style="flex: 1;">
+                <div class="cart-item" style="flex-wrap: wrap; gap: 8px;">
+                    <div class="item-info" style="flex: 1 1 100%;">
                         <h6>${item.nombre}
                             <span class="badge ms-1" style="background:rgba(99,102,241,0.25);color:#a5b4fc;font-size:0.65rem;">${item.presentacion}${item.unidades > 1 ? ' x' + item.unidades : ''}</span>
                         </h6>
@@ -243,13 +289,21 @@
                                    onchange="cambiarPrecioCompra(${idx}, this.value)">
                             <small>x ${item.cantidad} = <strong>S/.${subtotal.toFixed(2)}</strong></small>
                         </div>
-                        <small>Ingresan ${item.cantidad * item.unidades} unidades al stock</small>
+                        <div class="d-flex gap-2 my-2">
+                            <input type="text" class="form-control form-control-sm" placeholder="Lote" aria-label="Lote" maxlength="100"
+                                value="${escapar(item.lote)}" onchange="carritoCompra[${idx}].lote = this.value.trim()">
+                            <input type="date" class="form-control form-control-sm" aria-label="Vencimiento" title="Vencimiento"
+                                value="${item.vence}" onchange="carritoCompra[${idx}].vence = this.value">
+                        </div>
+                        <small>Ingresan ${item.cantidad * item.unidades} unidades ·
+                            <a href="#" onclick="otroLote(${idx}); return false;">+ otro lote</a></small>
                     </div>
                     <div class="d-flex align-items-center gap-1">
                         <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidadCompra(${idx}, -1)" style="padding: 2px 8px;">
                             <i class="bi bi-dash"></i>
                         </button>
-                        <span style="min-width: 30px; text-align: center; font-weight: 600; color: white;">${item.cantidad}</span>
+                        <input type="number" class="form-control form-control-sm text-center" style="width: 64px;" min="1" aria-label="Cantidad"
+                            value="${item.cantidad}" onchange="fijarCantidadCompra(${idx}, this.value)">
                         <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidadCompra(${idx}, 1)" style="padding: 2px 8px;">
                             <i class="bi bi-plus"></i>
                         </button>
@@ -269,14 +323,21 @@
 
     function procesarCompra() {
         if (carritoCompra.length === 0) return;
+        const boton = document.getElementById('btn-procesar-compra');
+        boton.disabled = true; // evita registrarla dos veces
 
         const datos = {
             proveedor: document.getElementById('input-proveedor').value,
+            credito: document.getElementById('select-credito').value === '1',
+            vence_pago: document.getElementById('input-vence-pago').value,
+            actualizar_costos: document.getElementById('check-costos').checked,
             items: carritoCompra.map(item => ({
                 producto_id: item.id,
                 cantidad: item.cantidad,
                 precio_unitario: item.precio,
-                presentacion: item.presentacion
+                presentacion: item.presentacion,
+                lote: item.lote,
+                fecha_vencimiento: item.vence
             }))
         };
 
@@ -292,10 +353,12 @@
                     window.location.href = '{{ url_for("compras_lista") }}';
                 } else {
                     alert('❌ Error: ' + data.error);
+                    boton.disabled = false;
                 }
             })
             .catch(err => {
                 alert('❌ Error al registrar la compra');
+                boton.disabled = false;
                 console.error(err);
             });
     }

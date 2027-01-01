@@ -2,13 +2,16 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, abort
 from config import Config
 from database import db, init_db
-from models import Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario, Turno, SalidaCaja, RegistroCambio, \
+from models import Lote, PagoCompra, Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario, Turno, SalidaCaja, RegistroCambio, \
     PRESENTACIONES, UNIDADES_BLISTER_DEFECTO, UNIDADES_CAJA_DEFECTO, DESCUENTO_MAX_DEFECTO
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from sqlalchemy import func, extract, case
+from sqlalchemy.orm import selectinload
 import json
 import math
+import os
+from functools import wraps
 import pandas as pd
 from io import BytesIO
 import io
@@ -16,6 +19,8 @@ from flask import send_file, make_response
 import qrcode
 import base64
 from helpers import numero_a_letras
+import inventario
+import respaldos
 
 
 app = Flask(__name__)
@@ -46,8 +51,50 @@ UNIDADES_VENDIDAS = case(
 )
 
 
+# Costo de cada línea con el costo del día de la venta
+COSTO_VENDIDO = UNIDADES_VENDIDAS * func.coalesce(DetalleVenta.costo_unitario, Producto.precio_compra)
+
+
 def costo_detalle(detalle):
-    return (detalle.unidades_descontadas or detalle.cantidad) * detalle.producto.precio_compra
+    costo = detalle.costo_unitario if detalle.costo_unitario is not None else detalle.producto.precio_compra
+    return (detalle.unidades_descontadas or detalle.cantidad) * costo
+
+
+def cambiar_costo(producto, nuevo, corregir_ventas=False):
+    """Cambia el costo por unidad sin alterar la ganancia de ventas pasadas.
+
+    corregir_ventas: el costo anterior estaba mal, así que también se corrige en esas ventas.
+    """
+    lineas = DetalleVenta.query.filter_by(producto_id=producto.id)
+    if corregir_ventas:
+        lineas.update({'costo_unitario': nuevo})
+    else:
+        lineas.filter(DetalleVenta.costo_unitario.is_(None)).update({'costo_unitario': producto.precio_compra})
+    producto.precio_compra = nuevo
+
+
+def leer_fecha(texto):
+    """Fecha AAAA-MM-DD, o None si está vacía."""
+    if not texto:
+        return None
+    try:
+        return datetime.strptime(texto, '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        raise ValueError('La fecha no es válida.')
+
+
+def solo_admin(vista):
+    """Permite la página solo al administrador."""
+    @wraps(vista)
+    @login_required
+    def protegida(*args, **kwargs):
+        if not current_user.is_admin:
+            if request.is_json:
+                return jsonify({'error': 'No tienes permisos para realizar esta acción.'}), 403
+            flash('No tienes permisos para realizar esta acción.', 'danger')
+            return redirect(url_for('dashboard'))
+        return vista(*args, **kwargs)
+    return protegida
 
 
 def turno_abierto():
@@ -349,17 +396,16 @@ def registro():
 @app.route('/')
 @login_required
 def dashboard():
-    total_productos = Producto.query.count()
-    productos_stock_bajo = Producto.query.filter(Producto.stock <= Producto.stock_minimo, Producto.stock > 0).all()
-    productos_sin_stock = Producto.query.filter(Producto.stock == 0).all()
+    total_productos = Producto.query.filter_by(activo=True).count()
+    productos_stock_bajo = Producto.query.filter(Producto.activo, Producto.stock <= Producto.stock_minimo, Producto.stock > 0).all()
+    productos_sin_stock = Producto.query.filter(Producto.activo, Producto.stock == 0).all()
 
     hoy = datetime.now().date()
     umbral_vencimiento = hoy + timedelta(days=180)
-    productos_proximos_vencer = Producto.query.filter(
-        Producto.fecha_vencimiento != None,
-        Producto.fecha_vencimiento <= umbral_vencimiento,
-        Producto.stock > 0
-    ).order_by(Producto.fecha_vencimiento.asc()).all()
+    lotes_por_vencer = Lote.query.filter(
+        Lote.fecha_vencimiento <= umbral_vencimiento,
+        Lote.cantidad > 0
+    ).order_by(Lote.fecha_vencimiento).all()
 
     # El rol normal solo ve las alertas de productos, sin montos ni gráficas
     if not current_user.is_admin:
@@ -367,7 +413,7 @@ def dashboard():
                                total_productos=total_productos,
                                productos_stock_bajo=productos_stock_bajo,
                                productos_sin_stock=productos_sin_stock,
-                               productos_proximos_vencer=productos_proximos_vencer,
+                               lotes_por_vencer=lotes_por_vencer,
                                hoy=hoy)
 
     inicio_dia = datetime.combine(hoy, datetime.min.time())
@@ -392,7 +438,7 @@ def dashboard():
         ).scalar()
         # Calcular costo de los productos vendidos ese día
         costo_dia = db.session.query(
-            func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+            func.coalesce(func.sum(COSTO_VENDIDO), 0)
         ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
         ).join(Producto, DetalleVenta.producto_id == Producto.id
         ).filter(Venta.fecha.between(inicio, fin)).scalar()
@@ -431,7 +477,7 @@ def dashboard():
                            ventas_semana=json.dumps(ventas_semana),
                            top_productos=top_productos,
                            bottom_productos=bottom_productos,
-                           productos_proximos_vencer=productos_proximos_vencer,
+                           lotes_por_vencer=lotes_por_vencer,
                            hoy=hoy)
 
 
@@ -444,15 +490,17 @@ from sqlalchemy import or_
 @login_required
 def productos_lista():
     buscar = request.args.get('buscar', '')
+    desactivados = current_user.is_admin and request.args.get('desactivados') == '1'
+    consulta = Producto.query.filter_by(activo=not desactivados)
     if buscar:
-        productos = Producto.query.filter(or_(
+        productos = consulta.filter(or_(
             Producto.nombre.ilike(f'%{buscar}%'),
             Producto.categoria.ilike(f'%{buscar}%'),
             Producto.descripcion.ilike(f'%{buscar}%'),
             Producto.codigo_barras.ilike(f'%{buscar}%')
         )).all()
     else:
-        productos = Producto.query.order_by(Producto.nombre).all()
+        productos = consulta.order_by(Producto.nombre).all()
 
     # El costo solo lo ven los administradores
     revisar = current_user.is_admin and request.args.get('revisar') == '1'
@@ -460,7 +508,7 @@ def productos_lista():
     if revisar:
         productos = [p for p in productos if p.costo_por_revisar]
     return render_template('productos/lista.html', productos=productos, buscar=buscar,
-                           revisar=revisar, num_por_revisar=num_por_revisar)
+                           revisar=revisar, num_por_revisar=num_por_revisar, desactivados=desactivados)
 
 
 @app.route('/productos/nuevo', methods=['GET', 'POST'])
@@ -506,6 +554,8 @@ def producto_nuevo():
             unidades_por_caja=unidades_por_caja
         )
         db.session.add(producto)
+        db.session.flush()
+        inventario.nivelar(producto)  # el stock inicial es su primer lote
         db.session.commit()
         flash('✅ Producto creado exitosamente.', 'success')
         return redirect(url_for('productos_lista'))
@@ -542,52 +592,153 @@ def producto_editar(id):
         producto.nombre = request.form['nombre']
         producto.descripcion = request.form.get('descripcion', '')
         producto.categoria = request.form.get('categoria', 'General')
-        producto.lote = request.form.get('lote', '')
         producto.codigo_barras = request.form.get('codigo_barras', '')
-        producto.precio_compra = leer_precio_compra(unidades_por_blister, unidades_por_caja)
+        costo = leer_precio_compra(unidades_por_blister, unidades_por_caja)
+        corregir_ventas = request.form.get('corregir_ventas') == '1'
+        if corregir_ventas or abs(costo - producto.precio_compra) > 0.00001:  # el formulario redondea a 6 decimales
+            cambiar_costo(producto, costo, corregir_ventas)
         producto.precio_venta = float(request.form['precio_venta'])
-        producto.stock = int(request.form.get('stock', 0))
         producto.stock_minimo = int(request.form.get('stock_minimo', 5))
-        producto.fecha_vencimiento = fecha_venc
         producto.precio_blister = precio_blister
         producto.precio_caja = precio_caja
         producto.unidades_por_blister = unidades_por_blister
         producto.unidades_por_caja = unidades_por_caja
+        # Con varios lotes, el stock y los vencimientos se cambian en la pantalla de lotes
+        if len(inventario.lotes_con_stock(producto)) <= 1:
+            editar_lote_unico(producto, fecha_venc)
         db.session.commit()
         flash('✅ Producto actualizado exitosamente.', 'success')
         return redirect(url_for('productos_lista'))
-    return render_template('productos/formulario.html', producto=producto)
+    return render_template('productos/formulario.html', producto=producto,
+                           num_lotes=len(inventario.lotes_con_stock(producto)))
+
+
+def editar_lote_unico(producto, fecha_vencimiento):
+    """Aplica el stock, lote y vencimiento del formulario a un producto con un solo lote."""
+    antes = producto.stock
+    codigo = request.form.get('lote', '').strip()
+    # Solo la diferencia que escribió el usuario: pudo haber ventas mientras editaba
+    visto = request.form.get('stock_visto', type=int, default=antes)
+    nuevo = max(0, antes + request.form.get('stock', type=int, default=0) - visto)
+    if antes == 0 and nuevo > 0:
+        inventario.ingresar(producto, nuevo, codigo, fecha_vencimiento)
+    else:
+        producto.stock = nuevo
+        inventario.nivelar(producto)
+        for lote in inventario.lotes_con_stock(producto):
+            lote.codigo = codigo or None
+            lote.fecha_vencimiento = fecha_vencimiento
+    producto.lote, producto.fecha_vencimiento = codigo, fecha_vencimiento
+    if producto.stock != antes:
+        registrar_cambio('Ajuste de stock', f'{producto.nombre}: {antes} → {producto.stock} unidades')
 
 
 @app.route('/productos/<int:id>/eliminar', methods=['POST'])
-@login_required
+@solo_admin
 def producto_eliminar(id):
-    if not current_user.is_admin:
-        flash('No tienes permisos para realizar esta acción.', 'danger')
-        return redirect(url_for('productos_lista'))
-        
+    """Elimina el producto si nunca se usó; si tiene ventas o compras, solo lo desactiva."""
     producto = Producto.query.get_or_404(id)
-    try:
-        # Eliminar detalles de venta y compra asociados
-        DetalleVenta.query.filter_by(producto_id=id).delete()
-        DetalleCompra.query.filter_by(producto_id=id).delete()
+    if producto.detalles_venta or producto.detalles_compra:
+        producto.activo = False
+        registrar_cambio('Producto desactivado', producto.nombre)
+        aviso = 'Producto desactivado. Sus ventas y compras se conservan.'
+    else:
+        Lote.query.filter_by(producto_id=id).delete()
         db.session.delete(producto)
-        db.session.commit()
-        flash('Producto eliminado correctamente.', 'warning')
-    except Exception as e:
-        db.session.rollback()
-        flash('Error al eliminar el producto: ' + str(e), 'danger')
+        registrar_cambio('Producto eliminado', producto.nombre)
+        aviso = 'Producto eliminado correctamente.'
+    db.session.commit()
+    flash(aviso, 'warning')
     return redirect(url_for('productos_lista'))
+
+
+@app.route('/productos/<int:id>/activar', methods=['POST'])
+@solo_admin
+def producto_activar(id):
+    producto = Producto.query.get_or_404(id)
+    producto.activo = True
+    registrar_cambio('Producto activado', producto.nombre)
+    db.session.commit()
+    flash('✅ Producto activado.', 'success')
+    return redirect(url_for('productos_lista'))
+
+
+@app.route('/productos/<int:id>/lotes', methods=['GET', 'POST'])
+@solo_admin
+def producto_lotes(id):
+    producto = Producto.query.get_or_404(id)
+    inventario.nivelar(producto)
+    if request.method == 'POST':
+        try:
+            codigo = request.form.get('codigo', '').strip()[:100] or None
+            fecha = leer_fecha(request.form.get('fecha_vencimiento'))
+            cantidad = request.form.get('cantidad', type=int)
+            if cantidad is None or cantidad < 0:
+                raise ValueError('La cantidad debe ser un número entero, cero o mayor.')
+        except ValueError as e:
+            db.session.rollback()
+            flash(str(e), 'danger')
+            return redirect(url_for('producto_lotes', id=id))
+        lote_id = request.form.get('lote_id', type=int)
+        if lote_id:
+            lote = Lote.query.filter_by(id=lote_id, producto_id=id).first_or_404()
+            antes = f'{lote.cantidad} unidades, {lote.descripcion}'
+            visto = request.form.get('cantidad_vista', type=int, default=lote.cantidad)
+            lote.cantidad = max(0, lote.cantidad + cantidad - visto)
+            lote.codigo, lote.fecha_vencimiento = codigo, fecha
+            inventario.sincronizar(producto)
+        else:
+            antes = 'lote nuevo'
+            lote = inventario.ingresar(producto, cantidad, codigo, fecha)
+        registrar_cambio('Ajuste de lote', f'{producto.nombre}\nAntes: {antes}\n'
+                                           f'Después: {lote.cantidad} unidades, {lote.descripcion}')
+        db.session.commit()
+        flash('✅ Lote guardado.', 'success')
+        return redirect(url_for('producto_lotes', id=id))
+    db.session.commit()
+    return render_template('productos/lotes.html', producto=producto, lotes=inventario.lotes_con_stock(producto))
 
 
 # ========================================================
 #  VENTAS
 # ========================================================
+def agregar_lineas(venta, items, previas=None):
+    """Agrega los productos a la venta, descuenta sus lotes y devuelve el total sin descuento.
+
+    previas: factores, precios, costos y lotes de la venta antes de editarla, que se conservan.
+    Lanza ValueError si algo no es válido; quien llama deshace la transacción.
+    """
+    previas = previas or {'factores': {}, 'precios': {}, 'costos': {}, 'lotes': {}}
+    total = 0
+    for item in items:
+        producto = db.session.get(Producto, item['producto_id'])
+        if not producto:
+            raise ValueError(f'Producto ID {item["producto_id"]} no encontrado')
+        if not producto.activo and producto.id not in previas['costos']:
+            raise ValueError(f'{producto.nombre} está desactivado.')
+        cantidad, presentacion = validar_item(item)
+        clave = (producto.id, presentacion)
+        unidades = cantidad * (previas['factores'].get(clave) or producto.unidades_de(presentacion))
+        precio = precio_de_venta(producto, presentacion, item, previas['precios'].get(clave, ()))
+        venta.detalles.append(DetalleVenta(
+            producto_id=producto.id,
+            cantidad=cantidad,
+            unidades_descontadas=unidades,
+            presentacion=presentacion,
+            precio_unitario=precio,
+            subtotal=cantidad * precio,
+            costo_unitario=previas['costos'].get(producto.id, producto.precio_compra),
+            lotes=inventario.descontar(producto, unidades, previas['lotes'].get(producto.id))
+        ))
+        total += cantidad * precio
+    return total
+
+
 @app.route('/ventas')
 @login_required
 def ventas_lista():
     fecha_filtro = request.args.get('fecha')
-    consulta = Venta.query.order_by(Venta.fecha.desc())
+    consulta = Venta.query.options(selectinload(Venta.detalles)).order_by(Venta.fecha.desc())
     if not current_user.is_admin:
         consulta = consulta.filter(Venta.usuario_id == current_user.id)
     if fecha_filtro:
@@ -654,50 +805,19 @@ def venta_nueva():
         db.session.add(venta)
         db.session.flush()
 
-        total_venta = 0
-        for item in data['items']:
-            producto = Producto.query.get(item['producto_id'])
-            if not producto:
-                db.session.rollback()
-                return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
-
-            try:
-                cantidad, presentacion = validar_item(item)
-            except ValueError as e:
-                db.session.rollback()
-                return jsonify({'error': str(e)}), 400
-            unidades_fisicas = cantidad * producto.unidades_de(presentacion)
-
-            if producto.stock < unidades_fisicas:
-                db.session.rollback()
-                return jsonify({'error': f'Stock insuficiente para {producto.nombre} ({presentacion}). Disponible: {producto.stock}'}), 400
-
-            try:
-                precio_usado = precio_de_venta(producto, presentacion, item)
-            except ValueError as e:
-                db.session.rollback()
-                return jsonify({'error': str(e)}), 400
-            subtotal = cantidad * precio_usado
-            detalle = DetalleVenta(
-                venta_id=venta.id,
-                producto_id=producto.id,
-                cantidad=cantidad,
-                unidades_descontadas=unidades_fisicas,
-                presentacion=presentacion,
-                precio_unitario=precio_usado,
-                subtotal=subtotal
-            )
-            db.session.add(detalle)
-            producto.stock -= unidades_fisicas
-            total_venta += subtotal
+        try:
+            total_venta = agregar_lineas(venta, data['items'])
+        except ValueError as e:
+            db.session.rollback()
+            return jsonify({'error': str(e)}), 400
 
         total_final = total_venta * (1 - venta.descuento / 100)
         venta.total = total_final
         db.session.commit()
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
 
-    productos = Producto.query.filter(Producto.stock > 0).order_by(Producto.nombre).all()
-    return render_template('ventas/nueva.html', productos=productos,
+    productos = Producto.query.filter(Producto.activo, Producto.stock > 0).order_by(Producto.nombre).all()
+    return render_template('ventas/nueva.html', productos=productos, vencidas=inventario.vencidas_por_producto(),
                            descuento_max=100 if current_user.is_admin else current_user.descuento_max)
 
 
@@ -716,10 +836,6 @@ def venta_editar(id):
     # aunque después se haya cambiado la configuración del producto.
     factores_venta = {(d.producto_id, d.presentacion or 'Unidad'): d.unidades_por_presentacion
                       for d in venta.detalles}
-    precios_venta = {}
-    for d in venta.detalles:
-        precios_venta.setdefault((d.producto_id, d.presentacion or 'Unidad'), []).append(d.precio_unitario)
-
     if request.method == 'POST':
         data = request.get_json()
         if not data or not data.get('items'):
@@ -731,71 +847,41 @@ def venta_editar(id):
             return jsonify({'error': str(e)}), 400
         antes = describir_venta(venta)
 
-        # Revertir stock de la venta anterior
-        for detalle in venta.detalles:
-            producto = Producto.query.get(detalle.producto_id)
-            if producto:
-                producto.stock += detalle.unidades_descontadas
-        
-        # Eliminar detalles anteriores
-        DetalleVenta.query.filter_by(venta_id=venta.id).delete()
-        
+        # Devolver a sus lotes lo vendido y quitar los detalles anteriores
+        previas = {'factores': factores_venta, 'precios': {}, 'costos': {}, 'lotes': {}}
+        for d in venta.detalles:
+            previas['precios'].setdefault((d.producto_id, d.presentacion or 'Unidad'), []).append(d.precio_unitario)
+            previas['costos'][d.producto_id] = d.costo_unitario
+            propias = previas['lotes'].setdefault(d.producto_id, {})
+            for lote_id, unidades in inventario.devolver(d).items():
+                propias[lote_id] = propias.get(lote_id, 0) + unidades
+        venta.detalles.clear()
+        db.session.flush()
+
         # Actualizar datos de venta y crear nuevos detalles
         venta.cliente = data.get('cliente', 'Cliente General')
         venta.descuento = descuento
         venta.metodo_pago = data.get('metodo_pago', 'Efectivo')
-        total_venta = 0
-        
-        for item in data['items']:
-            producto = Producto.query.get(item['producto_id'])
-            if not producto:
-                db.session.rollback()
-                return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
-            
-            try:
-                cantidad, presentacion = validar_item(item)
-            except ValueError as e:
-                db.session.rollback()
-                return jsonify({'error': str(e)}), 400
-            factor = factores_venta.get((producto.id, presentacion)) or producto.unidades_de(presentacion)
-            unidades_fisicas = cantidad * factor
 
-            if producto.stock < unidades_fisicas:
-                db.session.rollback()
-                return jsonify({'error': f'Stock insuficiente para {producto.nombre} ({presentacion}). Disponible: {producto.stock}'}), 400
-
-            try:
-                precio_usado = precio_de_venta(producto, presentacion, item, precios_venta.get((producto.id, presentacion), ()))
-            except ValueError as e:
-                db.session.rollback()
-                return jsonify({'error': str(e)}), 400
-            subtotal = cantidad * precio_usado
-            detalle = DetalleVenta(
-                venta_id=venta.id,
-                producto_id=producto.id,
-                cantidad=cantidad,
-                unidades_descontadas=unidades_fisicas,
-                presentacion=presentacion,
-                precio_unitario=precio_usado,
-                subtotal=subtotal
-            )
-            db.session.add(detalle)
-            producto.stock -= unidades_fisicas
-            total_venta += subtotal
+        try:
+            total_venta = agregar_lineas(venta, data['items'], previas)
+        except ValueError as e:
+            db.session.rollback()
+            return jsonify({'error': str(e)}), 400
 
         total_final = total_venta * (1 - venta.descuento / 100)
         venta.total = total_final
         db.session.flush()
-        db.session.expire(venta, ['detalles'])
         despues = describir_venta(venta)
         if despues != antes:
             registrar_cambio('Venta editada', f'Venta #{venta.id}\nAntes: {antes}\nDespués: {despues}')
         db.session.commit()
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
 
-    productos = Producto.query.filter(Producto.stock > 0).order_by(Producto.nombre).all()
+    productos = Producto.query.filter(Producto.activo, Producto.stock > 0).order_by(Producto.nombre).all()
     # Para la vista GET, necesitamos el estado actual del carrito.
     # Lo que ya está en esta venta vuelve a estar disponible mientras se edita.
+    vencidas = inventario.vencidas_por_producto()
     unidades_en_venta = {}
     for d in venta.detalles:
         unidades_en_venta[d.producto_id] = unidades_en_venta.get(d.producto_id, 0) + d.unidades_descontadas
@@ -807,11 +893,11 @@ def venta_editar(id):
         'cantidad': d.cantidad,
         'presentacion': d.presentacion or 'Unidad',
         'unidades': d.unidades_por_presentacion,
-        'stock': d.producto.stock + unidades_en_venta[d.producto_id]
+        'stock': d.producto.stock - vencidas.get(d.producto_id, 0) + unidades_en_venta[d.producto_id]
     } for d in venta.detalles]
 
     return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=json.dumps(carrito_actual),
-                           unidades_en_venta=unidades_en_venta, factores_venta=factores_venta,
+                           vencidas=vencidas, unidades_en_venta=unidades_en_venta, factores_venta=factores_venta,
                            descuento_max=100 if current_user.is_admin else max(current_user.descuento_max, venta.descuento))
 
 @app.route('/ventas/<int:id>/eliminar', methods=['POST'])
@@ -825,15 +911,9 @@ def venta_eliminar(id):
     try:
         registrar_cambio('Venta eliminada', f'Venta #{venta.id} del {venta.fecha:%d/%m/%Y %H:%M}\n{describir_venta(venta)}')
 
-        # Revertir stock
         for detalle in venta.detalles:
-            producto = Producto.query.get(detalle.producto_id)
-            if producto:
-                producto.stock += detalle.unidades_descontadas
-        
-        # Eliminar detalles de venta
-        DetalleVenta.query.filter_by(venta_id=venta.id).delete()
-        
+            inventario.devolver(detalle)
+
         # Eliminar venta
         db.session.delete(venta)
         db.session.commit()
@@ -919,7 +999,7 @@ def ventas_exportar():
 @app.route('/productos/exportar_stock_bajo')
 @login_required
 def exportar_stock_bajo():
-    productos = Producto.query.filter(Producto.stock <= Producto.stock_minimo, Producto.stock > 0).order_by(Producto.nombre).all()
+    productos = Producto.query.filter(Producto.activo, Producto.stock <= Producto.stock_minimo, Producto.stock > 0).order_by(Producto.nombre).all()
     
     data = []
     for p in productos:
@@ -959,7 +1039,7 @@ def exportar_stock_bajo():
 @app.route('/productos/exportar_sin_stock')
 @login_required
 def exportar_sin_stock():
-    productos = Producto.query.filter(Producto.stock == 0).order_by(Producto.nombre).all()
+    productos = Producto.query.filter(Producto.activo, Producto.stock == 0).order_by(Producto.nombre).all()
     
     data = []
     for p in productos:
@@ -1013,7 +1093,7 @@ def resumen_turnos(turnos):
         r['total'] += total
         r[metodo if metodo in ('Yape', 'Tarjeta') else 'Efectivo'] += total
     costos = db.session.query(
-        Venta.turno_id, func.sum(UNIDADES_VENDIDAS * Producto.precio_compra)
+        Venta.turno_id, func.sum(COSTO_VENDIDO)
     ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
     ).join(Producto, DetalleVenta.producto_id == Producto.id
     ).filter(Venta.turno_id.in_(ids)).group_by(Venta.turno_id)
@@ -1119,74 +1199,298 @@ def caja_salida_anular(id):
 #  COMPRAS
 # ========================================================
 @app.route('/compras')
-@login_required
+@solo_admin
 def compras_lista():
-    if not current_user.is_admin:
-        flash('No tienes permisos para realizar esta acción.', 'danger')
-        return redirect(url_for('dashboard'))
-
     compras = Compra.query.order_by(Compra.fecha.desc()).all()
-    return render_template('compras/lista.html', compras=compras)
+    deudas = {}
+    for c in compras:
+        if c.saldo > 0:
+            nombre = (c.proveedor or 'Proveedor General').strip()
+            total, vence = deudas.get(nombre, (0.0, None))
+            deudas[nombre] = (total + c.saldo, min(filter(None, (vence, c.vence_pago)), default=None))
+    return render_template('compras/lista.html', compras=compras, hoy=date.today(),
+                           deudas=sorted(deudas.items(), key=lambda d: -d[1][0]))
+
+
+def leer_precio(valor):
+    try:
+        precio = float(valor)
+    except (TypeError, ValueError):
+        precio = -1
+    if not math.isfinite(precio) or precio < 0:
+        raise ValueError('El precio debe ser un número, cero o mayor.')
+    return precio
 
 
 @app.route('/compras/nueva', methods=['GET', 'POST'])
-@login_required
+@solo_admin
 def compra_nueva():
-    if not current_user.is_admin:
-        if request.method == 'POST':
-            return jsonify({'error': 'No tienes permisos para registrar compras'}), 403
-        flash('No tienes permisos para realizar esta acción.', 'danger')
-        return redirect(url_for('dashboard'))
-
     if request.method == 'POST':
         data = request.get_json()
         if not data or not data.get('items'):
             return jsonify({'error': 'No se recibieron productos'}), 400
-
-        compra = Compra(
-            proveedor=data.get('proveedor', 'Proveedor General'),
-            total=0
-        )
-        db.session.add(compra)
-        db.session.flush()
-
-        total_compra = 0
-        for item in data['items']:
-            producto = Producto.query.get(item['producto_id'])
-            if not producto:
-                db.session.rollback()
-                return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
-
-            try:
-                cantidad, presentacion = validar_item(item)
-            except ValueError as e:
-                db.session.rollback()
-                return jsonify({'error': str(e)}), 400
-            factor = producto.unidades_de(presentacion)
-            unidades_ingresadas = cantidad * factor
-
-            # precio_compra se guarda por unidad; el precio de la línea es por presentación
-            precio = float(item.get('precio_unitario', producto.precio_compra * factor))
-            subtotal = cantidad * precio
-            detalle = DetalleCompra(
-                compra_id=compra.id,
-                producto_id=producto.id,
-                cantidad=cantidad,
-                presentacion=presentacion,
-                unidades_ingresadas=unidades_ingresadas,
-                precio_unitario=precio,
-                subtotal=subtotal
-            )
-            db.session.add(detalle)
-            producto.stock += unidades_ingresadas
-            total_compra += subtotal
-
-        compra.total = total_compra
+        try:
+            compra = registrar_compra(data)
+        except ValueError as e:
+            db.session.rollback()
+            return jsonify({'error': str(e)}), 400
         db.session.commit()
-        return jsonify({'success': True, 'compra_id': compra.id, 'total': total_compra})
+        return jsonify({'success': True, 'compra_id': compra.id, 'total': compra.total})
 
-    productos = Producto.query.order_by(Producto.nombre).all()
-    return render_template('compras/nueva.html', productos=productos)
+    productos = Producto.query.filter_by(activo=True).order_by(Producto.nombre).all()
+    proveedores = [p for p, in db.session.query(Compra.proveedor).distinct().order_by(Compra.proveedor) if p]
+    return render_template('compras/nueva.html', productos=productos, proveedores=proveedores)
+
+
+def registrar_compra(data):
+    credito = bool(data.get('credito'))
+    compra = Compra(
+        proveedor=(data.get('proveedor') or '').strip() or 'Proveedor General',
+        total=0,
+        credito=credito,
+        vence_pago=leer_fecha(data.get('vence_pago')) if credito else None
+    )
+    db.session.add(compra)
+    costos = {}
+    for item in data['items']:
+        producto = db.session.get(Producto, item['producto_id'])
+        if not producto or not producto.activo:
+            raise ValueError(f'Producto ID {item["producto_id"]} no encontrado')
+        cantidad, presentacion = validar_item(item)
+        factor = producto.unidades_de(presentacion)
+
+        # precio_compra se guarda por unidad; el precio de la línea es por presentación
+        precio = leer_precio(item.get('precio_unitario', producto.precio_compra * factor))
+        detalle = DetalleCompra(
+            producto_id=producto.id,
+            cantidad=cantidad,
+            presentacion=presentacion,
+            unidades_ingresadas=cantidad * factor,
+            precio_unitario=precio,
+            subtotal=cantidad * precio
+        )
+        compra.detalles.append(detalle)
+        db.session.flush()
+        inventario.ingresar(producto, detalle.unidades_ingresadas, (item.get('lote') or '').strip()[:100],
+                            leer_fecha(item.get('fecha_vencimiento')), detalle.id)
+        # Las bonificaciones (precio cero) no cambian el costo
+        if data.get('actualizar_costos', True) and precio > 0:
+            costos[producto] = precio / factor
+        compra.total += detalle.subtotal
+    for producto, costo in costos.items():
+        cambiar_costo(producto, costo, corregir_ventas=producto.costo_por_revisar)
+    return compra
+
+
+@app.route('/compras/<int:id>')
+@solo_admin
+def compra_detalle(id):
+    return render_template('compras/detalle.html', compra=Compra.query.get_or_404(id))
+
+
+@app.route('/compras/<int:id>/<accion>', methods=['POST'])
+@solo_admin
+def compra_accion(id, accion):
+    compra = Compra.query.get_or_404(id)
+    acciones = {'corregir': corregir_compra, 'anular': anular_compra, 'pagar': pagar_compra}
+    if accion not in acciones:
+        abort(404)
+    try:
+        if compra.anulada:
+            raise ValueError('Esta compra está anulada.')
+        aviso = acciones[accion](compra)
+    except ValueError as e:
+        db.session.rollback()
+        flash(str(e), 'danger')
+    else:
+        db.session.commit()
+        flash(aviso, 'success')
+    return redirect(url_for('compra_detalle', id=id))
+
+
+def describir_compra(compra):
+    lineas = [f"{d.cantidad} {d.presentacion or 'Unidad'} {d.producto.nombre} a S/.{d.precio_unitario:.2f}"
+              + (f', {d.lote.descripcion}' if d.lote else '') for d in compra.detalles]
+    return (f"S/.{compra.total:.2f}, {compra.proveedor}, {'al crédito' if compra.credito else 'pagada'}: "
+            + '; '.join(lineas))
+
+
+def corregir_compra(compra):
+    antes = describir_compra(compra)
+    for d in compra.detalles:
+        producto = d.producto
+        factor = (d.unidades_ingresadas or d.cantidad) / d.cantidad
+        precio = leer_precio(request.form.get(f'precio_{d.id}'))
+        # Si el costo del producto venía de esta línea, se corrige también
+        if d.lote and precio > 0 and abs(precio - d.precio_unitario) > 0.00001 \
+                and abs(producto.precio_compra - d.precio_unitario / factor) < 0.00001:
+            cambiar_costo(producto, precio / factor)
+        d.precio_unitario = precio
+        if d.lote:  # las compras anteriores a los lotes solo corrigen el precio
+            cantidad = request.form.get(f'cantidad_{d.id}', type=int)
+            if not cantidad or cantidad < 1:
+                raise ValueError('La cantidad debe ser un número entero mayor que cero.')
+            inventario.nivelar(producto)
+            unidades = round(cantidad * factor)
+            d.lote.cantidad += unidades - d.unidades_ingresadas
+            if d.lote.cantidad < 0:
+                raise ValueError(f'No se puede bajar la cantidad de {producto.nombre}: '
+                                 'ya se vendieron unidades de ese lote.')
+            d.cantidad, d.unidades_ingresadas = cantidad, unidades
+            d.lote.codigo = request.form.get(f'lote_{d.id}', '').strip()[:100] or None
+            d.lote.fecha_vencimiento = leer_fecha(request.form.get(f'vence_{d.id}'))
+            inventario.sincronizar(producto)
+        d.subtotal = d.cantidad * d.precio_unitario
+    compra.proveedor = request.form.get('proveedor', '').strip()[:200] or 'Proveedor General'
+    compra.credito = request.form.get('credito') == '1'
+    compra.vence_pago = leer_fecha(request.form.get('vence_pago')) if compra.credito else None
+    compra.total = sum(d.subtotal for d in compra.detalles)
+    if compra.pagos and (not compra.credito or round(compra.total, 2) < compra.pagado):
+        raise ValueError(f'Esta compra ya tiene pagos por S/.{compra.pagado:.2f}. Anula primero los pagos que sobren.')
+    despues = describir_compra(compra)
+    if despues != antes:
+        registrar_cambio('Compra corregida', f'Compra #{compra.id}\nAntes: {antes}\nDespués: {despues}')
+    return '✅ Compra corregida.'
+
+
+def anular_compra(compra):
+    if compra.pagos:
+        raise ValueError('Esta compra tiene pagos. Anúlalos primero.')
+    for d in compra.detalles:
+        if not d.lote:
+            raise ValueError('Esta compra es anterior a los lotes y no se puede anular. Ajusta el stock en cada producto.')
+        inventario.nivelar(d.producto)
+        if d.lote.cantidad < d.unidades_ingresadas:
+            raise ValueError(f'No se puede anular: ya se usaron unidades del lote de {d.producto.nombre}.')
+        d.lote.cantidad -= d.unidades_ingresadas
+        inventario.sincronizar(d.producto)
+    compra.anulada = True
+    registrar_cambio('Compra anulada', f'Compra #{compra.id}\n{describir_compra(compra)}')
+    return 'Compra anulada y stock descontado. Revisa el costo de sus productos si esta compra lo cambió.'
+
+
+def pagar_compra(compra):
+    monto = leer_monto('monto')
+    if not monto:
+        raise ValueError('Escribe un monto mayor que cero.')
+    if monto > compra.saldo:
+        raise ValueError(f'El pago supera lo que se debe (S/.{compra.saldo:.2f}).')
+    compra.pagos.append(PagoCompra(monto=monto))
+    return '✅ Pago registrado.'
+
+
+@app.route('/compras/pagos/<int:id>/anular', methods=['POST'])
+@solo_admin
+def compra_pago_anular(id):
+    pago = PagoCompra.query.get_or_404(id)
+    compra_id = pago.compra_id
+    registrar_cambio('Pago a proveedor anulado', f'Compra #{compra_id}, {pago.compra.proveedor}: S/.{pago.monto:.2f}')
+    db.session.delete(pago)
+    db.session.commit()
+    flash('Pago anulado.', 'success')
+    return redirect(url_for('compra_detalle', id=compra_id))
+
+
+# ========================================================
+#  REPOSICIÓN
+# ========================================================
+def calcular_reposicion(dias, cobertura):
+    """Qué comprar para cubrir los próximos días, según lo vendido en los últimos."""
+    desde = datetime.now() - timedelta(days=dias)
+    vendidas = dict(db.session.query(DetalleVenta.producto_id, func.sum(UNIDADES_VENDIDAS)).select_from(
+        DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id).filter(
+        Venta.fecha >= desde).group_by(DetalleVenta.producto_id).all())
+    proveedores = dict(db.session.query(DetalleCompra.producto_id, Compra.proveedor).select_from(
+        DetalleCompra).join(Compra, DetalleCompra.compra_id == Compra.id).filter(
+        Compra.anulada.is_(False)).order_by(Compra.fecha).all())  # queda el de la última compra
+    vencidas = inventario.vencidas_por_producto()
+    lista = []
+    for p in Producto.query.filter_by(activo=True):
+        vendido = int(vendidas.get(p.id, 0))
+        disponible = p.stock - vencidas.get(p.id, 0)
+        sugerido = math.ceil(vendido * cobertura / dias + p.stock_minimo - disponible)
+        if sugerido <= 0 or (not vendido and disponible > p.stock_minimo):
+            continue
+        usa_cajas = p.categoria == 'Medicamentos' and (p.precio_caja or 0) > 0 and p.unidades_por_caja > 1
+        lista.append({
+            'producto': p, 'vendido': vendido, 'disponible': disponible, 'sugerido': sugerido,
+            'dias_restantes': math.floor(disponible * dias / vendido) if vendido else None,
+            'cajas': math.ceil(sugerido / p.unidades_por_caja) if usa_cajas else None,
+            'costo': sugerido * p.precio_compra, 'proveedor': proveedores.get(p.id) or '',
+        })
+    # Primero lo que se vende y se acaba antes
+    return sorted(lista, key=lambda r: (r['dias_restantes'] is None, r['dias_restantes'], -r['vendido'], r['producto'].nombre))
+
+
+@app.route('/reposicion')
+@solo_admin
+def reposicion():
+    dias = min(max(request.args.get('dias', type=int, default=30), 1), 365)
+    cobertura = min(max(request.args.get('cobertura', type=int, default=30), 1), 365)
+    lista = calcular_reposicion(dias, cobertura)
+    if request.args.get('excel') != '1' or not lista:
+        return render_template('reposicion.html', lista=lista, dias=dias, cobertura=cobertura)
+    salida = BytesIO()
+    pd.DataFrame([{
+        'Producto': r['producto'].nombre, 'Último proveedor': r['proveedor'], 'Disponible': r['disponible'],
+        f'Vendido en {dias} días': r['vendido'], 'Comprar (unidades)': r['sugerido'],
+        'Cajas aprox.': r['cajas'], 'Costo aprox. (S/.)': round(r['costo'], 2)
+    } for r in lista]).to_excel(salida, index=False, sheet_name='Reposición')
+    salida.seek(0)
+    return send_file(salida, as_attachment=True, download_name=f'reposicion_{date.today():%Y%m%d}.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+# ========================================================
+#  RESPALDOS
+# ========================================================
+ultimo_respaldo = None
+
+
+def ruta_sqlite():
+    return db.engine.url.database if db.engine.dialect.name == 'sqlite' else None
+
+
+@app.before_request
+def respaldo_diario():
+    """Con la primera visita del día guarda una copia; así no depende de tareas programadas."""
+    global ultimo_respaldo
+    if ultimo_respaldo == date.today() or request.endpoint == 'static' or not ruta_sqlite():
+        return
+    ultimo_respaldo = date.today()
+    try:
+        respaldos.crear_diario(ruta_sqlite())
+    except Exception:
+        # Un fallo del respaldo (p. ej. disco lleno) no debe impedir vender
+        app.logger.exception('No se pudo crear el respaldo diario')
+
+
+@app.route('/respaldos', methods=['GET', 'POST'])
+@solo_admin
+def respaldos_lista():
+    ruta = ruta_sqlite()
+    if request.method == 'POST' and ruta:
+        try:
+            respaldos.crear_manual(ruta)
+            flash('✅ Respaldo creado.', 'success')
+        except Exception:
+            app.logger.exception('No se pudo crear el respaldo')
+            flash('No se pudo crear el respaldo. Revisa el espacio del servidor.', 'danger')
+        return redirect(url_for('respaldos_lista'))
+    copias = []
+    for nombre in respaldos.listar(ruta) if ruta else []:
+        datos = os.stat(os.path.join(respaldos.carpeta(ruta), nombre))
+        copias.append({'nombre': nombre, 'fecha': datetime.fromtimestamp(datos.st_mtime), 'mb': datos.st_size / 1048576})
+    return render_template('respaldos.html', copias=copias, disponible=bool(ruta))
+
+
+@app.route('/respaldos/<nombre>')
+@solo_admin
+def respaldo_descargar(nombre):
+    ruta = ruta_sqlite()
+    if not ruta or nombre not in respaldos.listar(ruta):
+        abort(404)
+    return send_file(os.path.join(respaldos.carpeta(ruta), nombre), as_attachment=True)
 
 
 # ========================================================
@@ -1248,7 +1552,7 @@ def api_reportes(tipo):
                 Venta.fecha.between(inicio, fin)
             ).scalar()
             costo_dia = db.session.query(
-                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+                func.coalesce(func.sum(COSTO_VENDIDO), 0)
             ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(Venta.fecha.between(inicio, fin)).scalar()
@@ -1285,7 +1589,7 @@ def api_reportes(tipo):
                 Venta.fecha.between(inicio, fin)
             ).scalar()
             costo_dia = db.session.query(
-                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+                func.coalesce(func.sum(COSTO_VENDIDO), 0)
             ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(Venta.fecha.between(inicio, fin)).scalar()
@@ -1314,7 +1618,7 @@ def api_reportes(tipo):
                 extract('month', Venta.fecha) == m
             ).scalar()
             costo_mes = db.session.query(
-                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+                func.coalesce(func.sum(COSTO_VENDIDO), 0)
             ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(
@@ -1359,7 +1663,7 @@ def api_reportes(tipo):
     ).limit(5).all()
 
     costo_periodo = db.session.query(
-        func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+        func.coalesce(func.sum(COSTO_VENDIDO), 0)
     ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
     ).join(Producto, DetalleVenta.producto_id == Producto.id
     ).filter(Venta.fecha.between(inicio_periodo, fin_periodo)
@@ -1408,7 +1712,7 @@ def api_reportes(tipo):
 @app.route('/api/productos')
 @login_required
 def api_productos():
-    productos = Producto.query.order_by(Producto.nombre).all()
+    productos = Producto.query.filter_by(activo=True).order_by(Producto.nombre).all()
     ver_costo = current_user.is_admin
     return jsonify([{
         'id': p.id,

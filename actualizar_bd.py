@@ -1,5 +1,5 @@
 """
-Agrega a una base de datos existente las columnas que necesita la versión actual del sistema.
+Agrega a una base de datos existente las tablas y columnas que necesita la versión actual del sistema.
 
     python actualizar_bd.py            # actualiza (en SQLite crea antes una copia de respaldo)
     python actualizar_bd.py --revisar  # solo muestra qué falta, sin cambiar nada
@@ -15,15 +15,19 @@ from datetime import datetime
 
 from sqlalchemy import create_engine, inspect, text
 
+import models  # noqa: F401  (registra las tablas)
 from config import Config
+from database import db
 
 COLUMNAS = {
     'productos': {
         'unidades_por_blister': 'INTEGER NOT NULL DEFAULT 10',
         'unidades_por_caja': 'INTEGER NOT NULL DEFAULT 100',
+        'activo': 'BOOLEAN NOT NULL DEFAULT 1',
     },
     'detalle_ventas': {
         'presentacion': 'VARCHAR(20)',
+        'costo_unitario': 'FLOAT',
     },
     'detalle_compras': {
         'presentacion': 'VARCHAR(20)',
@@ -33,6 +37,11 @@ COLUMNAS = {
     'ventas': {
         'usuario_id': 'INTEGER',
         'turno_id': 'INTEGER',
+    },
+    'compras': {
+        'anulada': 'BOOLEAN NOT NULL DEFAULT 0',
+        'credito': 'BOOLEAN NOT NULL DEFAULT 0',
+        'vence_pago': 'DATE',
     },
     'usuarios': {
         'activo': 'BOOLEAN NOT NULL DEFAULT 1',
@@ -50,6 +59,10 @@ RELLENOS = [
        WHERE presentacion IS NULL""",
     "UPDATE detalle_compras SET presentacion = 'Unidad' WHERE presentacion IS NULL",
     "UPDATE detalle_compras SET unidades_ingresadas = cantidad WHERE unidades_ingresadas IS NULL",
+    # El stock actual de cada producto pasa a ser su primer lote
+    """INSERT INTO lotes (producto_id, codigo, fecha_vencimiento, cantidad)
+       SELECT id, NULLIF(lote, ''), fecha_vencimiento, stock FROM productos p
+       WHERE stock > 0 AND NOT EXISTS (SELECT 1 FROM lotes l WHERE l.producto_id = p.id)""",
 ]
 
 CONTROLES = [
@@ -58,6 +71,7 @@ CONTROLES = [
     'SELECT COUNT(*), COALESCE(SUM(cantidad), 0) FROM detalle_compras',
     'SELECT COUNT(*), COALESCE(SUM(total), 0) FROM ventas',
     'SELECT COUNT(*) FROM usuarios',
+    'SELECT COUNT(*), COALESCE(SUM(total), 0) FROM compras',
 ]
 
 
@@ -91,6 +105,7 @@ def aplicar(conn, faltantes):
     for tabla, nombre, tipo in faltantes:
         conn.execute(text(f'ALTER TABLE {tabla} ADD COLUMN {nombre} {tipo}'))
         print(f'[OK] Columna {tabla}.{nombre} agregada.')
+    db.metadata.create_all(bind=conn)  # solo crea las tablas que faltan
     for relleno in RELLENOS:
         conn.execute(text(relleno))
     despues = [tuple(conn.execute(text(c)).one()) for c in CONTROLES]

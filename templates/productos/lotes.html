@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Lotes de {{ producto.nombre }}{% endblock %}
+
+{% macro campos(lote) %}
+<td><input type="text" name="codigo" form="lote-{{ lote.id if lote else 'nuevo' }}" class="form-control form-control-sm" maxlength="100"
+        aria-label="Lote" placeholder="Sin código" value="{{ lote.codigo or '' if lote else '' }}"></td>
+<td><input type="date" name="fecha_vencimiento" form="lote-{{ lote.id if lote else 'nuevo' }}" class="form-control form-control-sm"
+        aria-label="Vencimiento" value="{{ lote.fecha_vencimiento or '' if lote else '' }}"></td>
+<td><input type="number" name="cantidad" form="lote-{{ lote.id if lote else 'nuevo' }}" class="form-control form-control-sm" min="0" required
+        aria-label="Unidades" value="{{ lote.cantidad if lote else '' }}"></td>
+{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-layers me-2"></i>{{ producto.nombre }}</h1>
+        <span class="breadcrumb">Lotes y vencimientos · Stock total: {{ producto.stock }} unidades</span>
+    </div>
+    <a href="{{ url_for('productos_lista') }}" class="btn btn-outline-light"><i class="bi bi-arrow-left"></i> Volver</a>
+</div>
+
+<p class="text-white-50">Se vende primero el lote que vence antes. Lo vencido no se puede vender: corrige su fecha si está mal, o pon sus
+    unidades en 0 para darlo de baja.</p>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table" id="tabla-lotes">
+                <thead><tr><th>Lote</th><th>Vencimiento</th><th>Unidades</th><th></th></tr></thead>
+                <tbody>
+                    {% for l in lotes %}
+                    <tr>
+                        {{ campos(l) }}
+                        <td>
+                            <form method="POST" id="lote-{{ l.id }}" class="d-inline">
+                                <input type="hidden" name="lote_id" value="{{ l.id }}">
+                                <input type="hidden" name="cantidad_vista" value="{{ l.cantidad }}">
+                                <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+                            </form>
+                            {% if l.vencido %}<span class="badge bg-danger">Vencido</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    <tr>
+                        {{ campos(none) }}
+                        <td>
+                            <form method="POST" id="lote-nuevo"><button type="submit" class="btn btn-success btn-sm">Agregar lote</button></form>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

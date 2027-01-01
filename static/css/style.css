@@ -780,3 +780,8 @@ body {
     max-width: 400px;
     margin: 0 auto;
 }
+/* Campos bloqueados, sin el fondo claro de Bootstrap */
+.form-control:disabled {
+    background-color: var(--dark-4);
+    opacity: 0.5;
+}

@@ -2,6 +2,7 @@
 {% block title %}{{ 'Editar' if producto else 'Nuevo' }} Producto{% endblock %}
 
 {% block content %}
+{% set varios_lotes = producto and num_lotes > 1 %}
 <div class="page-header">
     <div>
         <h1><i class="bi bi-{{ 'pencil' if producto else 'plus-lg' }} me-2"></i>{{ 'Editar' if producto else 'Nuevo' }}
@@ -47,7 +48,7 @@
                             <label class="form-label">Lote (Opcional)</label>
                             <input type="text" name="lote" class="form-control"
                                 value="{{ producto.lote if producto and producto.lote else '' }}"
-                                placeholder="Ej: Lote ABC-1234" id="input-lote">
+                                placeholder="Ej: Lote ABC-1234" id="input-lote" {{ 'disabled' if varios_lotes }}>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Código de Barras (Opcional)</label>
@@ -68,6 +69,14 @@
                                 </select>
                             </div>
                             <small class="text-white-50" id="costo-por-unidad"></small>
+                            {% if producto %}
+                            <div class="form-check mt-1">
+                                <input type="checkbox" class="form-check-input" name="corregir_ventas" value="1" id="check-corregir-ventas"
+                                    {{ 'checked' if producto.costo_por_revisar }}>
+                                <label class="form-check-label text-white-50 small" for="check-corregir-ventas">El costo anterior estaba mal:
+                                    corregir también la ganancia de ventas pasadas</label>
+                            </div>
+                            {% endif %}
                         </div>
                         <div class="col-md-6">
                             <label class="form-label" id="label-precio-venta">Precio de Venta (S/.) *</label>
@@ -120,7 +129,11 @@
                         <div class="col-md-4">
                             <label class="form-label">Stock Actual</label>
                             <input type="number" name="stock" class="form-control" min="0"
-                                value="{{ producto.stock if producto else 0 }}" id="input-stock">
+                                value="{{ producto.stock if producto else 0 }}" id="input-stock" {{ 'disabled' if varios_lotes }}>
+                            {% if producto %}<input type="hidden" name="stock_visto" value="{{ producto.stock }}">{% endif %}
+                            {% if varios_lotes %}
+                            <small><a href="{{ url_for('producto_lotes', id=producto.id) }}">Tiene {{ num_lotes }} lotes: cambiar en Lotes</a></small>
+                            {% endif %}
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Stock Mínimo</label>
@@ -132,7 +145,7 @@
                                 (Opcional)</label>
                             <input type="date" name="fecha_vencimiento" class="form-control"
                                 value="{{ producto.fecha_vencimiento.strftime('%Y-%m-%d') if producto and producto.fecha_vencimiento else '' }}"
-                                id="input-fecha-vencimiento">
+                                id="input-fecha-vencimiento" {{ 'disabled' if varios_lotes }}>
                         </div>
                     </div>
 

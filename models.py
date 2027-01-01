@@ -1,5 +1,5 @@
 import hashlib
-from datetime import datetime
+from datetime import date, datetime
 from database import db
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -31,6 +31,8 @@ class Producto(db.Model):
                                      server_default=str(UNIDADES_BLISTER_DEFECTO))
     unidades_por_caja = db.Column(db.Integer, nullable=False, default=UNIDADES_CAJA_DEFECTO,
                                   server_default=str(UNIDADES_CAJA_DEFECTO))
+    # Un producto desactivado no se vende ni se compra, pero conserva su historial
+    activo = db.Column(db.Boolean, nullable=False, default=True, server_default='1')
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
 
     detalles_venta = db.relationship('DetalleVenta', backref='producto', lazy=True)
@@ -55,6 +57,40 @@ class Producto(db.Model):
         if presentacion == 'Caja':
             return self.unidades_por_caja
         return 1
+
+
+class Lote(db.Model):
+    __tablename__ = 'lotes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    producto_id = db.Column(db.Integer, db.ForeignKey('productos.id'), nullable=False, index=True)
+    codigo = db.Column(db.String(100), nullable=True)
+    fecha_vencimiento = db.Column(db.Date, nullable=True)
+    cantidad = db.Column(db.Integer, nullable=False, default=0)  # unidades que quedan
+    detalle_compra_id = db.Column(db.Integer, db.ForeignKey('detalle_compras.id'), nullable=True, index=True)
+
+    producto = db.relationship('Producto')
+
+    @property
+    def vencido(self):
+        return self.fecha_vencimiento is not None and self.fecha_vencimiento < date.today()
+
+    @property
+    def descripcion(self):
+        vence = f'vence {self.fecha_vencimiento:%d/%m/%Y}' if self.fecha_vencimiento else 'sin vencimiento'
+        return f"{self.codigo or 'Sin código'} ({vence})"
+
+
+class DetalleVentaLote(db.Model):
+    """De qué lotes salió cada línea de venta, para devolver las unidades al corregirla."""
+    __tablename__ = 'detalle_venta_lotes'
+
+    id = db.Column(db.Integer, primary_key=True)
+    detalle_venta_id = db.Column(db.Integer, db.ForeignKey('detalle_ventas.id'), nullable=False, index=True)
+    lote_id = db.Column(db.Integer, db.ForeignKey('lotes.id'), nullable=False)
+    unidades = db.Column(db.Integer, nullable=False)
+
+    lote = db.relationship('Lote')
 
 
 class Usuario(UserMixin, db.Model):
@@ -164,6 +200,10 @@ class DetalleVenta(db.Model):
     presentacion = db.Column(db.String(20), nullable=True, default='Unidad')
     precio_unitario = db.Column(db.Float, nullable=False)  # precio por presentación
     subtotal = db.Column(db.Float, nullable=False)
+    # Costo por unidad el día de la venta. Vacío: usa el costo actual del producto.
+    costo_unitario = db.Column(db.Float, nullable=True)
+
+    lotes = db.relationship('DetalleVentaLote', lazy=True, cascade='all, delete-orphan')
 
     @property
     def unidades_por_presentacion(self):
@@ -190,11 +230,37 @@ class Compra(db.Model):
     fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
     proveedor = db.Column(db.String(200), nullable=True, default='Proveedor General')
     total = db.Column(db.Float, nullable=False, default=0.0)
+    anulada = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    credito = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
+    vence_pago = db.Column(db.Date, nullable=True)
 
     detalles = db.relationship('DetalleCompra', backref='compra', lazy=True, cascade='all, delete-orphan')
+    pagos = db.relationship('PagoCompra', backref='compra', lazy=True, cascade='all, delete-orphan',
+                            order_by='PagoCompra.id')
+
+    @property
+    def pagado(self):
+        return round(sum(p.monto for p in self.pagos), 2)
+
+    @property
+    def saldo(self):
+        """Lo que se debe al proveedor. Las compras al contado no tienen saldo."""
+        if self.anulada or not self.credito:
+            return 0.0
+        return max(0.0, round(self.total - self.pagado, 2))
 
     def __repr__(self):
         return f'<Compra #{self.id} - {self.total}>'
+
+
+class PagoCompra(db.Model):
+    """Pago a un proveedor por una compra al crédito."""
+    __tablename__ = 'pagos_compra'
+
+    id = db.Column(db.Integer, primary_key=True)
+    compra_id = db.Column(db.Integer, db.ForeignKey('compras.id'), nullable=False, index=True)
+    fecha = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    monto = db.Column(db.Float, nullable=False)
 
 
 class DetalleCompra(db.Model):
@@ -206,6 +272,10 @@ class DetalleCompra(db.Model):
     cantidad = db.Column(db.Integer, nullable=False)
     presentacion = db.Column(db.String(20), nullable=True, default='Unidad')
     unidades_ingresadas = db.Column(db.Integer, nullable=True)
+
+    # Lote que creó esta línea. Las compras anteriores a los lotes no lo tienen.
+    lote = db.relationship('Lote', uselist=False)
+
     precio_unitario = db.Column(db.Float, nullable=False)  # precio por presentación
     subtotal = db.Column(db.Float, nullable=False)
 
