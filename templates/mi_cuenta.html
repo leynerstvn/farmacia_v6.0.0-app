@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Cambiar contraseña{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-key me-2"></i>Cambiar contraseña</h1>
+        <span class="breadcrumb">{{ current_user.email }}</span>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body p-4">
+                <form method="POST">
+                    {% for nombre, etiqueta, auto in [('actual', 'Contraseña actual', 'current-password'),
+                        ('nueva', 'Contraseña nueva (mínimo ' ~ largo_minimo ~ ' caracteres)', 'new-password'),
+                        ('repetida', 'Repite la contraseña nueva', 'new-password')] %}
+                    <div class="mb-3">
+                        <label class="form-label" for="input-{{ nombre }}">{{ etiqueta }}</label>
+                        <input type="password" name="{{ nombre }}" id="input-{{ nombre }}" class="form-control" required
+                            autocomplete="{{ auto }}" {% if nombre != 'actual' %}minlength="{{ largo_minimo }}"{% endif %}>
+                    </div>
+                    {% endfor %}
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> Guardar</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

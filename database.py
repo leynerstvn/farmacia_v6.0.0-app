@@ -7,14 +7,13 @@ def verificar_esquema():
     """Detener el arranque con un mensaje claro si falta ejecutar la migración."""
     inspector = inspect(db.engine)
     faltantes = []
-    for tabla in ('productos', 'detalle_ventas', 'detalle_compras'):
-        existentes = {c['name'] for c in inspector.get_columns(tabla)}
-        faltantes += [f'{tabla}.{c.name}' for c in db.metadata.tables[tabla].columns
-                      if c.name not in existentes]
+    for nombre, tabla in db.metadata.tables.items():
+        existentes = {c['name'] for c in inspector.get_columns(nombre)}
+        faltantes += [f'{nombre}.{c.name}' for c in tabla.columns if c.name not in existentes]
     if faltantes:
         raise RuntimeError(
             'La base de datos no está actualizada (faltan: ' + ', '.join(faltantes) + '). '
-            'Ejecute: python migrar_unidades_presentacion.py'
+            'Ejecute: python actualizar_bd.py'
         )
 
 

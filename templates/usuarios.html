@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Usuarios{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-people-fill me-2"></i>Usuarios</h1>
+        <span class="breadcrumb">Una cuenta por trabajador</span>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><i class="bi bi-person-plus me-2"></i>Nuevo usuario</div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('usuario_nuevo') }}" class="row g-3 align-items-end" id="form-usuario">
+            <div class="col-md-4">
+                <label class="form-label" for="input-email">Correo</label>
+                <input type="email" name="email" id="input-email" class="form-control" maxlength="120" required
+                    autocomplete="off" placeholder="nombre@farmacia.com">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="select-rol">Rol</label>
+                <select name="rol" id="select-rol" class="form-select">
+                    <option value="normal">Normal</option>
+                    <option value="admin">Administrador</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="input-descuento-max">Descuento máximo (%)</label>
+                <input type="number" name="descuento_max" id="input-descuento-max" class="form-control" min="0" max="100"
+                    step="any" required value="{{ '%g'|format(descuento_defecto) }}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="input-clave">Contraseña (mínimo {{ largo_minimo }})</label>
+                <input type="password" name="clave" id="input-clave" class="form-control" minlength="{{ largo_minimo }}"
+                    required autocomplete="new-password">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="input-repetida">Repite la contraseña</label>
+                <input type="password" name="repetida" id="input-repetida" class="form-control"
+                    minlength="{{ largo_minimo }}" required autocomplete="new-password">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg"></i> Crear usuario</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table" id="tabla-usuarios">
+                <thead>
+                    <tr><th>Usuario</th><th>Rol</th><th>Descuento máximo</th><th>Nueva contraseña</th><th>Estado</th></tr>
+                </thead>
+                <tbody>
+                    {% for u in usuarios %}
+                    <tr>
+                        <td><strong>{{ u.email }}</strong></td>
+                        <td>{{ 'Administrador' if u.is_admin else 'Normal' }}</td>
+                        <td>
+                            {% if u.is_admin %}Sin límite{% else %}
+                            <form method="POST" action="{{ url_for('usuario_accion', id=u.id, accion='descuento') }}" class="d-flex gap-1">
+                                <input type="number" name="descuento_max" class="form-control form-control-sm" style="width: 80px;"
+                                    min="0" max="100" step="any" required value="{{ '%g'|format(u.descuento_max) }}"
+                                    aria-label="Descuento máximo de {{ u.email }}">
+                                <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <form method="POST" action="{{ url_for('usuario_accion', id=u.id, accion='clave') }}" class="d-flex gap-1">
+                                <input type="password" name="clave" class="form-control form-control-sm" style="width: 150px;"
+                                    minlength="{{ largo_minimo }}" required autocomplete="new-password"
+                                    aria-label="Nueva contraseña de {{ u.email }}">
+                                <button type="submit" class="btn btn-primary btn-sm">Cambiar</button>
+                            </form>
+                        </td>
+                        <td>
+                            <span class="badge bg-{{ 'success' if u.activo else 'secondary' }}">{{ 'Activo' if u.activo else 'Desactivado' }}</span>
+                            {% if u.id != current_user.id %}
+                            <form method="POST" action="{{ url_for('usuario_accion', id=u.id, accion='estado') }}" class="d-inline">
+                                <button type="submit" class="btn btn-{{ 'danger' if u.activo else 'success' }} btn-sm">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

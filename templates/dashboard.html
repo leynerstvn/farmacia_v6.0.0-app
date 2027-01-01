@@ -22,6 +22,7 @@
             <div class="stat-label">Total Productos</div>
         </div>
     </div>
+    {% if current_user.is_admin %}
     <div class="col">
         <div class="stat-card success">
             <div class="stat-icon"><i class="bi bi-cart-check-fill"></i></div>
@@ -50,6 +51,7 @@
             <div class="stat-label">Margen Ganancia</div>
         </div>
     </div>
+    {% endif %}
     <div class="col">
         <div
             class="stat-card {{ 'danger' if (productos_stock_bajo|length + productos_sin_stock|length) > 0 else 'secondary' }}">
@@ -61,6 +63,7 @@
 </div>
 
 <div class="row g-4">
+    {% if current_user.is_admin %}
     <!-- Gráfico de Ventas -->
     <div class="col-md-5">
         <div class="card h-100">
@@ -72,9 +75,10 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
     <!-- Productos Próximos a Vencer -->
-    <div class="col-md-3">
+    <div class="col-md-{{ 3 if current_user.is_admin else 4 }}">
         <div class="card h-100">
             <div class="card-header">
                 <i class="bi bi-calendar-x text-warning me-2"></i>Próximos a Vencer
@@ -112,7 +116,7 @@
     </div>
 
     <!-- Productos con Stock Bajo -->
-    <div class="col-md-2">
+    <div class="col-md-{{ 2 if current_user.is_admin else 4 }}">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>
@@ -148,7 +152,7 @@
     </div>
 
     <!-- Productos Sin Stock -->
-    <div class="col-md-2">
+    <div class="col-md-{{ 2 if current_user.is_admin else 4 }}">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>
@@ -184,6 +188,7 @@
     </div>
 </div>
 
+{% if current_user.is_admin %}
 <div class="row g-4 mt-2">
     <!-- Top Productos -->
     <div class="col-md-6">
@@ -257,9 +262,11 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
+{% if current_user.is_admin %}
 <script>
     const ventasData = {{ ventas_semana| safe }};
     const ctx = document.getElementById('chartVentasSemana').getContext('2d');
@@ -355,4 +362,5 @@
         }
     });
 </script>
+{% endif %}
 {% endblock %}

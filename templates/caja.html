@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Caja{% endblock %}
+
+{% macro soles(monto) %}S/.{{ "%.2f"|format(monto) }}{% endmacro %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-cash-stack me-2"></i>Caja</h1>
+        <span class="breadcrumb">Apertura, cierre y ventas por turno</span>
+    </div>
+    {% if actual %}
+    <a href="{{ url_for('venta_nueva') }}" class="btn btn-success">
+        <i class="bi bi-plus-lg"></i> Nueva Venta
+    </a>
+    {% endif %}
+</div>
+
+<div class="card mb-4">
+    <div class="card-header"><i class="bi bi-person-badge me-2"></i>Mi caja</div>
+    <div class="card-body">
+        {% if actual %}
+        {% set r = resumen[actual.id] %}
+        <p class="text-white">Abierta desde el <strong>{{ actual.abierto_en.strftime('%d/%m/%Y a las %H:%M') }}</strong>
+            con {{ soles(actual.monto_inicial) }}.</p>
+        <div class="row g-3 mb-3 text-white" id="resumen-turno">
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Ventas</small><strong>{{ r.num_ventas }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Total vendido</small><strong>{{ soles(r.total) }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Efectivo</small><strong>{{ soles(r.Efectivo) }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Yape</small><strong>{{ soles(r.Yape) }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Tarjeta</small><strong>{{ soles(r.Tarjeta) }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Salidas</small><strong>{{ soles(r.salidas) }}</strong></div>
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Debe haber en caja</small><strong>{{ soles(r.esperado) }}</strong></div>
+            {% if current_user.is_admin %}
+            <div class="col-6 col-md"><small class="text-white-50 d-block">Ganancia</small><strong>{{ soles(r.ganancia) }}</strong></div>
+            {% endif %}
+        </div>
+        {% for x in actual.salidas %}
+        <div class="d-flex align-items-center gap-2 mb-2 text-white">
+            <small class="text-white-50">{{ x.fecha.strftime('%H:%M') }}</small>
+            <span>{{ x.motivo }}</span><strong>−{{ soles(x.monto) }}</strong>
+            <form method="POST" action="{{ url_for('caja_salida_anular', id=x.id) }}" class="d-inline"
+                onsubmit="return confirm('¿Anular esta salida?');">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Anular</button>
+            </form>
+        </div>
+        {% endfor %}
+        <form method="POST" action="{{ url_for('caja_salida') }}" class="row g-3 align-items-end mb-4" id="form-salida">
+            <div class="col-md-4">
+                <label class="form-label" for="input-motivo">Anotar salida de efectivo</label>
+                <input type="text" name="motivo" id="input-motivo" class="form-control" maxlength="200" required placeholder="Ej: pago de movilidad">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="input-monto-salida">Monto (S/.)</label>
+                <input type="number" name="monto" id="input-monto-salida" class="form-control" step="0.01" min="0.01" required placeholder="0.00">
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-outline-light"><i class="bi bi-dash-circle"></i> Anotar salida</button>
+            </div>
+        </form>
+        <form method="POST" action="{{ url_for('caja_cerrar', id=actual.id) }}" class="row g-3 align-items-end"
+            onsubmit="return confirm('¿Cerrar tu caja? Después no podrás cambiar las ventas de este turno.');">
+            <div class="col-md-4">
+                <label class="form-label" for="input-monto-contado">Efectivo contado (opcional)</label>
+                <input type="number" name="monto_contado" id="input-monto-contado" class="form-control" step="0.01" min="0" placeholder="0.00">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" class="btn btn-danger" id="btn-cerrar-caja"><i class="bi bi-lock"></i> Cerrar caja</button>
+            </div>
+        </form>
+        {% else %}
+        <form method="POST" action="{{ url_for('caja_abrir') }}" class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label" for="input-monto-inicial">Efectivo con el que empiezas</label>
+                <input type="number" name="monto_inicial" id="input-monto-inicial" class="form-control" step="0.01" min="0" placeholder="0.00">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" class="btn btn-success" id="btn-abrir-caja"><i class="bi bi-unlock"></i> Abrir caja</button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><i class="bi bi-clock-history me-2"></i>{{ 'Turnos de todos los usuarios' if current_user.is_admin else 'Mis turnos' }}</div>
+    <div class="card-body p-0">
+        {% if turnos %}
+        <div class="table-responsive">
+            <table class="table" id="tabla-turnos">
+                <thead>
+                    <tr>
+                        {% if current_user.is_admin %}<th>Usuario</th>{% endif %}
+                        <th>Abrió</th>
+                        <th>Cerró</th>
+                        <th>Ventas</th>
+                        <th>Total</th>
+                        {% if current_user.is_admin %}<th>Ganancia</th>{% endif %}
+                        <th>Salidas</th>
+                        <th>Debía haber</th>
+                        <th>Contado</th>
+                        <th>Diferencia</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in turnos %}
+                    {% set r = resumen[t.id] %}
+                    <tr>
+                        {% if current_user.is_admin %}<td>{{ t.usuario.email }}</td>{% endif %}
+                        <td>{{ t.abierto_en.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td>
+                            {% if t.cerrado_en %}{{ t.cerrado_en.strftime('%d/%m/%Y %H:%M') }}
+                            {% else %}<span class="badge bg-success">Abierta</span>
+                            {% if current_user.is_admin and t.usuario_id != current_user.id %}
+                            <form method="POST" action="{{ url_for('caja_cerrar', id=t.id) }}" class="d-inline"
+                                onsubmit="return confirm('¿Cerrar la caja de este usuario?');">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Cerrar</button>
+                            </form>
+                            {% endif %}
+                            {% endif %}
+                        </td>
+                        <td>{{ r.num_ventas }}</td>
+                        <td><strong>{{ soles(r.total) }}</strong></td>
+                        {% if current_user.is_admin %}<td>{{ soles(r.ganancia) }}</td>{% endif %}
+                        <td>{{ soles(r.salidas) if t.salidas else '-' }}
+                            {% for x in t.salidas %}<small class="d-block text-muted">{{ x.motivo }}: {{ soles(x.monto) }}</small>{% endfor %}</td>
+                        <td>{{ soles(r.esperado) }}</td>
+                        <td>{{ soles(t.monto_contado) if t.monto_contado is not none else '-' }}</td>
+                        <td>
+                            {% if r.diferencia is none %}-
+                            {% elif r.diferencia < 0 %}<span class="text-danger">Falta {{ soles(-r.diferencia) }}</span>
+                            {% elif r.diferencia > 0 %}<span class="text-warning">Sobra {{ soles(r.diferencia) }}</span>
+                            {% else %}<span class="text-success">Cuadra</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-cash-stack"></i><h5>Aún no hay turnos</h5></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

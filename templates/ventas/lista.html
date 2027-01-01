@@ -5,7 +5,7 @@
 <div class="page-header">
     <div>
         <h1><i class="bi bi-cart-fill me-2"></i>Historial de Ventas</h1>
-        <span class="breadcrumb">Registro de todas las ventas realizadas</span>
+        <span class="breadcrumb">{{ 'Registro de todas las ventas realizadas' if current_user.is_admin else 'Ventas que registraste' }}</span>
     </div>
     <div class="d-flex align-items-center gap-2">
         <form method="GET" action="{{ url_for('ventas_lista') }}" class="d-flex align-items-center gap-2 m-0">
@@ -19,15 +19,18 @@
             </a>
             {% endif %}
         </form>
+        {% if current_user.is_admin %}
         <a href="{{ url_for('ventas_exportar') }}" class="btn btn-outline-success" id="btn-exportar-ventas">
             <i class="bi bi-file-earmark-excel"></i> Exportar a Excel
         </a>
+        {% endif %}
         <a href="{{ url_for('venta_nueva') }}" class="btn btn-success" id="btn-nueva-venta">
             <i class="bi bi-plus-lg"></i> Nueva Venta
         </a>
     </div>
 </div>
 
+{% if current_user.is_admin %}
 <div class="row g-3 mb-4">
     <!-- Efectivo -->
     <div class="col-12 col-md-4">
@@ -80,6 +83,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 <div class="card">
     <div class="card-body p-0">
@@ -127,9 +131,11 @@
                                 <a href="{{ url_for('venta_detalle', id=v.id) }}" class="btn btn-outline-light btn-sm" title="Ver Detalle">
                                     <i class="bi bi-eye"></i>
                                 </a>
+                                {% if puede_editar_venta(v) %}
                                 <a href="{{ url_for('venta_editar', id=v.id) }}" class="btn btn-outline-warning btn-sm" title="Editar Venta">
                                     <i class="bi bi-pencil"></i>
                                 </a>
+                                {% endif %}
                                 <a href="{{ url_for('venta_imprimir_boleta', id=v.id) }}" target="_blank" class="btn btn-outline-info btn-sm" title="Imprimir Boleta">
                                     <i class="bi bi-receipt"></i>
                                 </a>

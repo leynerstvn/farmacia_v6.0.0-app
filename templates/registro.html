@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Registro de cambios{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-journal-text me-2"></i>Registro de cambios</h1>
+        <span class="breadcrumb">Últimos 300 cambios en ventas, caja y usuarios</span>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        {% if cambios %}
+        <div class="table-responsive">
+            <table class="table" id="tabla-registro">
+                <thead>
+                    <tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr>
+                </thead>
+                <tbody>
+                    {% for c in cambios %}
+                    <tr>
+                        <td>{{ c.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td>{{ c.usuario }}</td>
+                        <td><strong>{{ c.accion }}</strong></td>
+                        <td style="white-space: pre-line;">{{ c.detalle }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-journal-text"></i><h5>Aún no hay cambios registrados</h5></div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,13 +1,14 @@
 # pyrefly: ignore [missing-import]
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, abort
 from config import Config
 from database import db, init_db
-from models import Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario, \
-    PRESENTACIONES, UNIDADES_BLISTER_DEFECTO, UNIDADES_CAJA_DEFECTO
+from models import Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario, Turno, SalidaCaja, RegistroCambio, \
+    PRESENTACIONES, UNIDADES_BLISTER_DEFECTO, UNIDADES_CAJA_DEFECTO, DESCUENTO_MAX_DEFECTO
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from datetime import datetime, timedelta
 from sqlalchemy import func, extract, case
 import json
+import math
 import pandas as pd
 from io import BytesIO
 import io
@@ -29,7 +30,11 @@ login_manager.login_message_category = 'warning'
 
 @login_manager.user_loader
 def load_user(user_id):
-    return Usuario.query.get(int(user_id))
+    id_usuario = user_id.partition(':')[0]
+    usuario = db.session.get(Usuario, int(id_usuario)) if id_usuario.isdigit() else None
+    if usuario and usuario.activo and usuario.get_id() == user_id:
+        return usuario
+    return None
 
 app.jinja_env.globals.update(numero_a_letras=numero_a_letras)
 
@@ -43,6 +48,88 @@ UNIDADES_VENDIDAS = case(
 
 def costo_detalle(detalle):
     return (detalle.unidades_descontadas or detalle.cantidad) * detalle.producto.precio_compra
+
+
+def turno_abierto():
+    """Turno de caja abierto del usuario actual, o None."""
+    return Turno.query.filter_by(usuario_id=current_user.id, cerrado_en=None).first()
+
+
+def obtener_venta(id):
+    """Venta visible para el usuario actual: el rol normal solo accede a las suyas."""
+    venta = Venta.query.get_or_404(id)
+    if not current_user.is_admin and venta.usuario_id != current_user.id:
+        abort(404)
+    return venta
+
+
+def puede_editar_venta(venta):
+    """El rol normal solo corrige ventas de su turno abierto, para no alterar una caja ya cerrada."""
+    if current_user.is_admin:
+        return True
+    return (venta.usuario_id == current_user.id and venta.turno is not None
+            and venta.turno.cerrado_en is None)
+
+
+app.jinja_env.globals.update(puede_editar_venta=puede_editar_venta)
+
+
+def leer_monto(campo):
+    """Monto en soles del formulario; None si se dejó vacío."""
+    valor = (request.form.get(campo) or '').strip().replace(',', '.')
+    if not valor:
+        return None
+    try:
+        monto = float(valor)
+    except ValueError:
+        monto = -1
+    if not math.isfinite(monto) or monto < 0:
+        raise ValueError('El monto debe ser un número mayor o igual que cero.')
+    return round(monto, 2)
+
+
+def registrar_cambio(accion, detalle):
+    """Anota un cambio en la misma transacción que lo realiza."""
+    db.session.add(RegistroCambio(usuario=current_user.email, accion=accion, detalle=detalle))
+
+
+def describir_venta(venta):
+    lineas = [f"{d.cantidad} {d.etiqueta_presentacion or 'Unidad'} {d.producto.nombre} a S/.{d.precio_unitario:.2f}"
+              for d in venta.detalles]
+    return (f"S/.{venta.total:.2f}, {venta.metodo_pago or 'Efectivo'}, descuento {venta.descuento:g}%, "
+            f"{venta.cliente or 'Cliente General'}: " + '; '.join(lineas))
+
+
+def leer_descuento(data, permitido=0.0):
+    """Descuento (%) de la venta, dentro del límite del usuario o del que ya tenía la venta."""
+    try:
+        descuento = float(data.get('descuento') or 0)
+    except (TypeError, ValueError):
+        descuento = -1
+    if not 0 <= descuento <= 100:
+        raise ValueError('El descuento debe estar entre 0 y 100.')
+    if not current_user.is_admin and descuento > max(current_user.descuento_max, permitido):
+        raise ValueError(f'Tu descuento máximo es {current_user.descuento_max:g}%.')
+    return descuento
+
+
+def precio_de_venta(producto, presentacion, item, anteriores=()):
+    """Precio de la línea. El rol normal solo usa el precio de lista o el que ya tenía la venta."""
+    lista = {'Blíster': producto.precio_blister, 'Caja': producto.precio_caja}.get(presentacion, producto.precio_venta)
+    enviado = float(item.get('precio_unitario') or 0)
+    if not math.isfinite(enviado):
+        raise ValueError('Precio no válido.')
+    if current_user.is_admin:
+        return enviado if enviado > 0 else (lista or producto.precio_venta)
+    permitidos = [p for p in (*anteriores, lista) if p]
+    if not permitidos:
+        raise ValueError(f'{producto.nombre} no tiene precio por {presentacion.lower()}.')
+    if enviado <= 0:
+        return permitidos[0]
+    for precio in permitidos:
+        if abs(precio - enviado) < 0.005:
+            return precio
+    raise ValueError(f'El precio de {producto.nombre} no coincide con el registrado. Recarga la página.')
 
 
 def validar_item(item):
@@ -76,6 +163,10 @@ def leer_unidades(campo, actual):
         raise ValueError('Las unidades por blíster y por caja deben ser números enteros mayores que cero.')
     return unidades
 
+# Contraseñas de los usuarios por defecto: están en el código, así que se pide cambiarlas al entrar
+CLAVES_INICIALES = ('admin123', 'usuario123')
+LARGO_MINIMO_CLAVE = 8
+
 with app.app_context():
     # Crear usuarios por defecto si no existen
     if not Usuario.query.filter_by(email='admin@farmacia.com').first():
@@ -98,12 +189,17 @@ def login():
         return redirect(url_for('dashboard'))
         
     if request.method == 'POST':
-        email = request.form.get('email')
-        password = request.form.get('password')
+        email = (request.form.get('email') or '').strip().lower()
+        password = request.form.get('password') or ''
         
-        user = Usuario.query.filter_by(email=email).first()
-        if user and user.check_password(password):
+        user = Usuario.query.filter(func.lower(Usuario.email) == email).first()
+        if user and user.check_password(password) and not user.activo:
+            flash('Tu cuenta está desactivada. Habla con el administrador.', 'danger')
+        elif user and user.check_password(password):
             login_user(user)
+            if password in CLAVES_INICIALES:
+                flash('Estás usando la contraseña inicial, que no es segura. Cámbiala ahora.', 'warning')
+                return redirect(url_for('mi_cuenta'))
             next_page = request.args.get('next')
             return redirect(next_page or url_for('dashboard'))
         else:
@@ -117,6 +213,136 @@ def logout():
     logout_user()
     return redirect(url_for('login'))
 
+def validar_clave(clave, repetida):
+    if len(clave) < LARGO_MINIMO_CLAVE:
+        raise ValueError(f'La contraseña debe tener al menos {LARGO_MINIMO_CLAVE} caracteres.')
+    if clave in CLAVES_INICIALES:
+        raise ValueError('Elige una contraseña distinta de la inicial.')
+    if clave != repetida:
+        raise ValueError('Las dos contraseñas no coinciden.')
+
+
+@app.route('/mi-cuenta', methods=['GET', 'POST'])
+@login_required
+def mi_cuenta():
+    if request.method == 'POST':
+        nueva = request.form.get('nueva') or ''
+        try:
+            if not current_user.check_password(request.form.get('actual') or ''):
+                raise ValueError('La contraseña actual no es correcta.')
+            validar_clave(nueva, request.form.get('repetida'))
+        except ValueError as e:
+            flash(str(e), 'danger')
+            return redirect(url_for('mi_cuenta'))
+        usuario = db.session.get(Usuario, current_user.id)
+        usuario.set_password(nueva)
+        db.session.commit()
+        login_user(usuario)  # renueva esta sesión; las demás se cierran
+        flash('✅ Contraseña cambiada.', 'success')
+        return redirect(url_for('dashboard'))
+    return render_template('mi_cuenta.html', largo_minimo=LARGO_MINIMO_CLAVE)
+
+
+# ========================================================
+#  USUARIOS
+# ========================================================
+def leer_descuento_max():
+    try:
+        valor = float((request.form.get('descuento_max') or '').replace(',', '.'))
+    except ValueError:
+        valor = -1
+    if not 0 <= valor <= 100:
+        raise ValueError('El descuento máximo debe estar entre 0 y 100.')
+    return valor
+
+
+@app.route('/usuarios')
+@login_required
+def usuarios_lista():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    usuarios = Usuario.query.order_by(Usuario.activo.desc(), Usuario.email).all()
+    return render_template('usuarios.html', usuarios=usuarios, largo_minimo=LARGO_MINIMO_CLAVE,
+                           descuento_defecto=DESCUENTO_MAX_DEFECTO)
+
+
+@app.route('/usuarios/nuevo', methods=['POST'])
+@login_required
+def usuario_nuevo():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    email = (request.form.get('email') or '').strip().lower()
+    clave = request.form.get('clave') or ''
+    rol = request.form.get('rol')
+    try:
+        if '@' not in email or len(email) > 120:
+            raise ValueError('Escribe un correo válido.')
+        if rol not in ('normal', 'admin'):
+            raise ValueError('Elige un rol válido.')
+        if Usuario.query.filter(func.lower(Usuario.email) == email).first():
+            raise ValueError('Ya existe un usuario con ese correo.')
+        validar_clave(clave, request.form.get('repetida'))
+        usuario = Usuario(email=email, rol=rol, descuento_max=leer_descuento_max())
+    except ValueError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('usuarios_lista'))
+    usuario.set_password(clave)
+    db.session.add(usuario)
+    registrar_cambio('Usuario creado', f'{email} ({rol})')
+    db.session.commit()
+    flash('✅ Usuario creado.', 'success')
+    return redirect(url_for('usuarios_lista'))
+
+
+@app.route('/usuarios/<int:id>/<accion>', methods=['POST'])
+@login_required
+def usuario_accion(id, accion):
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    usuario = Usuario.query.get_or_404(id)
+    try:
+        if accion == 'clave':
+            clave = request.form.get('clave') or ''
+            validar_clave(clave, clave)
+            usuario.set_password(clave)
+            registrar_cambio('Contraseña cambiada', usuario.email)
+        elif accion == 'descuento':
+            anterior, usuario.descuento_max = usuario.descuento_max, leer_descuento_max()
+            registrar_cambio('Descuento máximo', f'{usuario.email}: {anterior:g}% → {usuario.descuento_max:g}%')
+        elif accion == 'estado':
+            if usuario.id == current_user.id:
+                raise ValueError('No puedes desactivar tu propia cuenta.')
+            usuario.activo = not usuario.activo
+            registrar_cambio('Usuario activado' if usuario.activo else 'Usuario desactivado', usuario.email)
+        else:
+            abort(404)
+    except ValueError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('usuarios_lista'))
+    db.session.commit()
+    if usuario.id == current_user.id:
+        login_user(usuario)
+    flash('✅ Usuario actualizado.', 'success')
+    return redirect(url_for('usuarios_lista'))
+
+
+@app.route('/registro')
+@login_required
+def registro():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    cambios = RegistroCambio.query.order_by(RegistroCambio.id.desc()).limit(300).all()
+    return render_template('registro.html', cambios=cambios)
+
+
 # ========================================================
 #  DASHBOARD
 # ========================================================
@@ -128,6 +354,22 @@ def dashboard():
     productos_sin_stock = Producto.query.filter(Producto.stock == 0).all()
 
     hoy = datetime.now().date()
+    umbral_vencimiento = hoy + timedelta(days=180)
+    productos_proximos_vencer = Producto.query.filter(
+        Producto.fecha_vencimiento != None,
+        Producto.fecha_vencimiento <= umbral_vencimiento,
+        Producto.stock > 0
+    ).order_by(Producto.fecha_vencimiento.asc()).all()
+
+    # El rol normal solo ve las alertas de productos, sin montos ni gráficas
+    if not current_user.is_admin:
+        return render_template('dashboard.html',
+                               total_productos=total_productos,
+                               productos_stock_bajo=productos_stock_bajo,
+                               productos_sin_stock=productos_sin_stock,
+                               productos_proximos_vencer=productos_proximos_vencer,
+                               hoy=hoy)
+
     inicio_dia = datetime.combine(hoy, datetime.min.time())
     fin_dia = datetime.combine(hoy, datetime.max.time())
 
@@ -177,13 +419,6 @@ def dashboard():
         ventas_por_producto.c.nombre,
         ventas_por_producto.c.total_vendido
     ).order_by(ventas_por_producto.c.total_vendido.asc()).limit(5).all()
-
-    umbral_vencimiento = hoy + timedelta(days=180)
-    productos_proximos_vencer = Producto.query.filter(
-        Producto.fecha_vencimiento != None,
-        Producto.fecha_vencimiento <= umbral_vencimiento,
-        Producto.stock > 0
-    ).order_by(Producto.fecha_vencimiento.asc()).all()
 
     return render_template('dashboard.html',
                            total_productos=total_productos,
@@ -352,16 +587,19 @@ def producto_eliminar(id):
 @login_required
 def ventas_lista():
     fecha_filtro = request.args.get('fecha')
+    consulta = Venta.query.order_by(Venta.fecha.desc())
+    if not current_user.is_admin:
+        consulta = consulta.filter(Venta.usuario_id == current_user.id)
     if fecha_filtro:
         try:
             fecha_obj = datetime.strptime(fecha_filtro, '%Y-%m-%d').date()
             inicio_dia = datetime.combine(fecha_obj, datetime.min.time())
             fin_dia = datetime.combine(fecha_obj, datetime.max.time())
-            ventas = Venta.query.filter(Venta.fecha.between(inicio_dia, fin_dia)).order_by(Venta.fecha.desc()).all()
+            ventas = consulta.filter(Venta.fecha.between(inicio_dia, fin_dia)).all()
         except ValueError:
-            ventas = Venta.query.order_by(Venta.fecha.desc()).all()
+            ventas = consulta.all()
     else:
-        ventas = Venta.query.order_by(Venta.fecha.desc()).all()
+        ventas = consulta.all()
         
     total_efectivo = 0.0
     total_yape = 0.0
@@ -387,16 +625,31 @@ def ventas_lista():
 @app.route('/ventas/nueva', methods=['GET', 'POST'])
 @login_required
 def venta_nueva():
+    turno = turno_abierto()
+    if not turno and not current_user.is_admin:
+        aviso = 'Abre tu caja antes de registrar ventas.'
+        if request.method == 'POST':
+            return jsonify({'error': aviso}), 400
+        flash(aviso, 'warning')
+        return redirect(url_for('caja'))
+
     if request.method == 'POST':
         data = request.get_json()
         if not data or not data.get('items'):
             return jsonify({'error': 'No se recibieron productos'}), 400
 
+        try:
+            descuento = leer_descuento(data)
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+
         venta = Venta(
             cliente=data.get('cliente', 'Cliente General'),
             total=0,
-            descuento=float(data.get('descuento', 0)),
-            metodo_pago=data.get('metodo_pago', 'Efectivo')
+            descuento=descuento,
+            metodo_pago=data.get('metodo_pago', 'Efectivo'),
+            usuario_id=current_user.id,
+            turno_id=turno.id if turno else None
         )
         db.session.add(venta)
         db.session.flush()
@@ -419,16 +672,11 @@ def venta_nueva():
                 db.session.rollback()
                 return jsonify({'error': f'Stock insuficiente para {producto.nombre} ({presentacion}). Disponible: {producto.stock}'}), 400
 
-            # Determinar precio correcto según presentación
-            if presentacion == 'Blíster' and producto.precio_blister and producto.precio_blister > 0:
-                precio_correcto = producto.precio_blister
-            elif presentacion == 'Caja' and producto.precio_caja and producto.precio_caja > 0:
-                precio_correcto = producto.precio_caja
-            else:
-                precio_correcto = producto.precio_venta
-            precio_usado = float(item.get('precio_unitario', precio_correcto))
-            if precio_usado <= 0:
-                precio_usado = precio_correcto
+            try:
+                precio_usado = precio_de_venta(producto, presentacion, item)
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
             subtotal = cantidad * precio_usado
             detalle = DetalleVenta(
                 venta_id=venta.id,
@@ -449,23 +697,39 @@ def venta_nueva():
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
 
     productos = Producto.query.filter(Producto.stock > 0).order_by(Producto.nombre).all()
-    return render_template('ventas/nueva.html', productos=productos)
+    return render_template('ventas/nueva.html', productos=productos,
+                           descuento_max=100 if current_user.is_admin else current_user.descuento_max)
 
 
 @app.route('/ventas/<int:id>/editar', methods=['GET', 'POST'])
 @login_required
 def venta_editar(id):
-    venta = Venta.query.get_or_404(id)
+    venta = obtener_venta(id)
+    if not puede_editar_venta(venta):
+        aviso = 'Esta venta es de una caja ya cerrada. Pide al administrador que la corrija.'
+        if request.method == 'POST':
+            return jsonify({'error': aviso}), 403
+        flash(aviso, 'warning')
+        return redirect(url_for('venta_detalle', id=id))
 
     # Las líneas ya vendidas conservan las unidades con las que se registraron,
     # aunque después se haya cambiado la configuración del producto.
     factores_venta = {(d.producto_id, d.presentacion or 'Unidad'): d.unidades_por_presentacion
                       for d in venta.detalles}
+    precios_venta = {}
+    for d in venta.detalles:
+        precios_venta.setdefault((d.producto_id, d.presentacion or 'Unidad'), []).append(d.precio_unitario)
 
     if request.method == 'POST':
         data = request.get_json()
         if not data or not data.get('items'):
             return jsonify({'error': 'No se recibieron productos'}), 400
+
+        try:
+            descuento = leer_descuento(data, permitido=venta.descuento)
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        antes = describir_venta(venta)
 
         # Revertir stock de la venta anterior
         for detalle in venta.detalles:
@@ -478,7 +742,7 @@ def venta_editar(id):
         
         # Actualizar datos de venta y crear nuevos detalles
         venta.cliente = data.get('cliente', 'Cliente General')
-        venta.descuento = float(data.get('descuento', 0))
+        venta.descuento = descuento
         venta.metodo_pago = data.get('metodo_pago', 'Efectivo')
         total_venta = 0
         
@@ -500,18 +764,11 @@ def venta_editar(id):
                 db.session.rollback()
                 return jsonify({'error': f'Stock insuficiente para {producto.nombre} ({presentacion}). Disponible: {producto.stock}'}), 400
 
-            # Determinar precio correcto según presentación
-            if presentacion == 'Blíster' and producto.precio_blister and producto.precio_blister > 0:
-                precio_correcto = producto.precio_blister
-            elif presentacion == 'Caja' and producto.precio_caja and producto.precio_caja > 0:
-                precio_correcto = producto.precio_caja
-            else:
-                precio_correcto = producto.precio_venta
-            # Usar precio enviado por el frontend solo si coincide razonablemente; de lo contrario usar el correcto
-            precio_usado = float(item.get('precio_unitario', precio_correcto))
-            # Si el frontend no envió precio_unitario o envió 0, usar el precio correcto
-            if precio_usado <= 0:
-                precio_usado = precio_correcto
+            try:
+                precio_usado = precio_de_venta(producto, presentacion, item, precios_venta.get((producto.id, presentacion), ()))
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
             subtotal = cantidad * precio_usado
             detalle = DetalleVenta(
                 venta_id=venta.id,
@@ -528,6 +785,11 @@ def venta_editar(id):
 
         total_final = total_venta * (1 - venta.descuento / 100)
         venta.total = total_final
+        db.session.flush()
+        db.session.expire(venta, ['detalles'])
+        despues = describir_venta(venta)
+        if despues != antes:
+            registrar_cambio('Venta editada', f'Venta #{venta.id}\nAntes: {antes}\nDespués: {despues}')
         db.session.commit()
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
 
@@ -549,7 +811,8 @@ def venta_editar(id):
     } for d in venta.detalles]
 
     return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=json.dumps(carrito_actual),
-                           unidades_en_venta=unidades_en_venta, factores_venta=factores_venta)
+                           unidades_en_venta=unidades_en_venta, factores_venta=factores_venta,
+                           descuento_max=100 if current_user.is_admin else max(current_user.descuento_max, venta.descuento))
 
 @app.route('/ventas/<int:id>/eliminar', methods=['POST'])
 @login_required
@@ -560,6 +823,8 @@ def venta_eliminar(id):
         
     venta = Venta.query.get_or_404(id)
     try:
+        registrar_cambio('Venta eliminada', f'Venta #{venta.id} del {venta.fecha:%d/%m/%Y %H:%M}\n{describir_venta(venta)}')
+
         # Revertir stock
         for detalle in venta.detalles:
             producto = Producto.query.get(detalle.producto_id)
@@ -581,24 +846,28 @@ def venta_eliminar(id):
 @app.route('/ventas/<int:id>')
 @login_required
 def venta_detalle(id):
-    venta = Venta.query.get_or_404(id)
+    venta = obtener_venta(id)
     return render_template('ventas/detalle.html', venta=venta)
 
 @app.route('/ventas/<int:id>/imprimir_boleta')
 @login_required
 def venta_imprimir_boleta(id):
-    venta = Venta.query.get_or_404(id)
+    venta = obtener_venta(id)
     return render_template('ventas/boleta.html', venta=venta)
 
 @app.route('/ventas/<int:id>/imprimir_factura')
 @login_required
 def venta_imprimir_factura(id):
-    venta = Venta.query.get_or_404(id)
+    venta = obtener_venta(id)
     return render_template('ventas/factura.html', venta=venta)
 
 @app.route('/ventas/exportar')
 @login_required
 def ventas_exportar():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
     ventas = Venta.query.order_by(Venta.fecha.desc()).all()
     
     data = []
@@ -659,7 +928,7 @@ def exportar_stock_bajo():
             'Categoría': p.categoria,
             'Stock Actual': p.stock,
             'Stock Mínimo': p.stock_minimo,
-            'Precio Compra': p.precio_compra,
+            **({'Precio Compra': p.precio_compra} if current_user.is_admin else {}),
             'Precio Venta': p.precio_venta,
             'Código Barras': p.codigo_barras or '',
             'Lote': p.lote or ''
@@ -699,7 +968,7 @@ def exportar_sin_stock():
             'Categoría': p.categoria,
             'Stock Actual': 0,
             'Stock Mínimo': p.stock_minimo,
-            'Precio Compra': p.precio_compra,
+            **({'Precio Compra': p.precio_compra} if current_user.is_admin else {}),
             'Precio Venta': p.precio_venta,
             'Código Barras': p.codigo_barras or '',
             'Lote': p.lote or ''
@@ -728,11 +997,134 @@ def exportar_sin_stock():
 
 
 # ========================================================
+#  CAJA (TURNOS)
+# ========================================================
+def resumen_turnos(turnos):
+    """Ventas, totales por método de pago, efectivo esperado y ganancia de cada turno, por id."""
+    resumen = {t.id: {'num_ventas': 0, 'total': 0.0, 'costo': 0.0,
+                      'salidas': sum(x.monto for x in t.salidas), 'Efectivo': 0.0, 'Yape': 0.0, 'Tarjeta': 0.0} for t in turnos}
+    ids = list(resumen)
+    por_metodo = db.session.query(
+        Venta.turno_id, Venta.metodo_pago, func.count(Venta.id), func.sum(Venta.total)
+    ).filter(Venta.turno_id.in_(ids)).group_by(Venta.turno_id, Venta.metodo_pago)
+    for turno_id, metodo, num, total in por_metodo:
+        r = resumen[turno_id]
+        r['num_ventas'] += num
+        r['total'] += total
+        r[metodo if metodo in ('Yape', 'Tarjeta') else 'Efectivo'] += total
+    costos = db.session.query(
+        Venta.turno_id, func.sum(UNIDADES_VENDIDAS * Producto.precio_compra)
+    ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
+    ).join(Producto, DetalleVenta.producto_id == Producto.id
+    ).filter(Venta.turno_id.in_(ids)).group_by(Venta.turno_id)
+    for turno_id, costo in costos:
+        resumen[turno_id]['costo'] = costo
+    for t in turnos:
+        r = resumen[t.id]
+        r['ganancia'] = r['total'] - r['costo']
+        r['esperado'] = t.monto_inicial + r['Efectivo'] - r['salidas']
+        r['diferencia'] = None if t.monto_contado is None else round(t.monto_contado - r['esperado'], 2)
+    return resumen
+
+
+@app.route('/caja')
+@login_required
+def caja():
+    consulta = Turno.query.order_by(Turno.abierto_en.desc(), Turno.id.desc())
+    if not current_user.is_admin:
+        consulta = consulta.filter_by(usuario_id=current_user.id)
+    turnos = consulta.limit(60).all()
+    actual = turno_abierto()
+    todos = turnos if actual is None or actual in turnos else turnos + [actual]
+    return render_template('caja.html', actual=actual, turnos=turnos, resumen=resumen_turnos(todos))
+
+
+@app.route('/caja/abrir', methods=['POST'])
+@login_required
+def caja_abrir():
+    if turno_abierto():
+        flash('Ya tienes una caja abierta.', 'warning')
+        return redirect(url_for('caja'))
+    try:
+        monto = leer_monto('monto_inicial') or 0.0
+    except ValueError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('caja'))
+    db.session.add(Turno(usuario_id=current_user.id, monto_inicial=monto))
+    db.session.commit()
+    flash('✅ Caja abierta. Ya puedes registrar ventas.', 'success')
+    return redirect(url_for('caja'))
+
+
+@app.route('/caja/<int:id>/cerrar', methods=['POST'])
+@login_required
+def caja_cerrar(id):
+    turno = Turno.query.get_or_404(id)
+    # El administrador puede cerrar la caja que otro usuario dejó abierta
+    if turno.usuario_id != current_user.id and not current_user.is_admin:
+        abort(404)
+    if turno.cerrado_en:
+        flash('Esa caja ya estaba cerrada.', 'warning')
+        return redirect(url_for('caja'))
+    try:
+        turno.monto_contado = leer_monto('monto_contado')
+    except ValueError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('caja'))
+    turno.cerrado_en = datetime.now()
+    db.session.commit()
+    flash('✅ Caja cerrada.', 'success')
+    return redirect(url_for('caja'))
+
+
+@app.route('/caja/salida', methods=['POST'])
+@login_required
+def caja_salida():
+    turno = turno_abierto()
+    motivo = (request.form.get('motivo') or '').strip()
+    try:
+        if not turno:
+            raise ValueError('Abre tu caja antes de anotar una salida.')
+        monto = leer_monto('monto')
+        if not monto:
+            raise ValueError('Escribe un monto mayor que cero.')
+        if not motivo:
+            raise ValueError('Escribe el motivo de la salida.')
+    except ValueError as e:
+        flash(str(e), 'danger')
+        return redirect(url_for('caja'))
+    db.session.add(SalidaCaja(turno_id=turno.id, monto=monto, motivo=motivo[:200]))
+    db.session.commit()
+    flash('✅ Salida anotada.', 'success')
+    return redirect(url_for('caja'))
+
+
+@app.route('/caja/salida/<int:id>/anular', methods=['POST'])
+@login_required
+def caja_salida_anular(id):
+    salida = SalidaCaja.query.get_or_404(id)
+    if salida.turno.usuario_id != current_user.id:
+        abort(404)
+    if salida.turno.cerrado_en:
+        flash('La caja ya está cerrada.', 'warning')
+        return redirect(url_for('caja'))
+    registrar_cambio('Salida de caja anulada', f'S/.{salida.monto:.2f}: {salida.motivo}')
+    db.session.delete(salida)
+    db.session.commit()
+    flash('Salida anulada.', 'success')
+    return redirect(url_for('caja'))
+
+
+# ========================================================
 #  COMPRAS
 # ========================================================
 @app.route('/compras')
 @login_required
 def compras_lista():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
     compras = Compra.query.order_by(Compra.fecha.desc()).all()
     return render_template('compras/lista.html', compras=compras)
 
@@ -740,6 +1132,12 @@ def compras_lista():
 @app.route('/compras/nueva', methods=['GET', 'POST'])
 @login_required
 def compra_nueva():
+    if not current_user.is_admin:
+        if request.method == 'POST':
+            return jsonify({'error': 'No tienes permisos para registrar compras'}), 403
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
     if request.method == 'POST':
         data = request.get_json()
         if not data or not data.get('items'):
@@ -797,12 +1195,19 @@ def compra_nueva():
 @app.route('/reportes')
 @login_required
 def reportes():
+    if not current_user.is_admin:
+        flash('No tienes permisos para realizar esta acción.', 'danger')
+        return redirect(url_for('dashboard'))
+
     return render_template('reportes/reportes.html')
 
 
 @app.route('/api/reportes/<tipo>')
 @login_required
 def api_reportes(tipo):
+    if not current_user.is_admin:
+        return jsonify({'error': 'No tienes permisos para ver los reportes'}), 403
+
     hoy = datetime.now().date()
 
     if tipo == 'diario':
@@ -1004,12 +1409,13 @@ def api_reportes(tipo):
 @login_required
 def api_productos():
     productos = Producto.query.order_by(Producto.nombre).all()
+    ver_costo = current_user.is_admin
     return jsonify([{
         'id': p.id,
         'nombre': p.nombre,
         'codigo_barras': p.codigo_barras,
         'precio_venta': p.precio_venta,
-        'precio_compra': p.precio_compra,
+        **({'precio_compra': p.precio_compra} if ver_costo else {}),
         'precio_blister': p.precio_blister or 0,
         'precio_caja': p.precio_caja or 0,
         'categoria': p.categoria or 'General',

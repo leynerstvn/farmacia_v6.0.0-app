@@ -22,6 +22,12 @@
         <div class="sidebar-nav">
             <div class="nav-section">
                 <div class="nav-section-title">Principal</div>
+                <a href="{{ url_for('venta_nueva') }}"
+                    class="nav-link {% if request.endpoint == 'venta_nueva' %}active{% endif %}" id="nav-nueva-venta"
+                    style="color: #6ee7b7; font-weight: 600;">
+                    <i class="bi bi-cart-plus-fill"></i>
+                    Nueva Venta
+                </a>
                 <a href="{{ url_for('dashboard') }}"
                     class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" id="nav-dashboard">
                     <i class="bi bi-grid-1x2-fill"></i>
@@ -36,16 +42,24 @@
                     Productos
                 </a>
                 <a href="{{ url_for('ventas_lista') }}"
-                    class="nav-link {% if 'venta' in request.endpoint %}active{% endif %}" id="nav-ventas">
+                    class="nav-link {% if 'venta' in request.endpoint and request.endpoint != 'venta_nueva' %}active{% endif %}" id="nav-ventas">
                     <i class="bi bi-cart-fill"></i>
                     Ventas
                 </a>
+                <a href="{{ url_for('caja') }}"
+                    class="nav-link {% if request.endpoint == 'caja' %}active{% endif %}" id="nav-caja">
+                    <i class="bi bi-cash-stack"></i>
+                    Caja
+                </a>
+                {% if current_user.is_admin %}
                 <a href="{{ url_for('compras_lista') }}"
                     class="nav-link {% if 'compra' in request.endpoint %}active{% endif %}" id="nav-compras">
                     <i class="bi bi-truck"></i>
                     Compras
                 </a>
+                {% endif %}
             </div>
+            {% if current_user.is_admin %}
             <div class="nav-section">
                 <div class="nav-section-title">Análisis</div>
                 <a href="{{ url_for('reportes') }}"
@@ -53,7 +67,13 @@
                     <i class="bi bi-graph-up"></i>
                     Reportes
                 </a>
+                <a href="{{ url_for('registro') }}"
+                    class="nav-link {% if request.endpoint == 'registro' %}active{% endif %}" id="nav-registro">
+                    <i class="bi bi-journal-text"></i>
+                    Registro de cambios
+                </a>
             </div>
+            {% endif %}
             <div class="nav-section">
                 <div class="nav-section-title">Usuario</div>
                 <div class="text-white small mb-2 px-3">
@@ -61,6 +81,18 @@
                     <span class="badge bg-{{ 'primary' if current_user.is_admin else 'secondary' }} mt-1">{{
                         current_user.rol|title }}</span>
                 </div>
+                {% if current_user.is_admin %}
+                <a href="{{ url_for('usuarios_lista') }}"
+                    class="nav-link {% if request.endpoint == 'usuarios_lista' %}active{% endif %}" id="nav-usuarios">
+                    <i class="bi bi-people-fill"></i>
+                    Usuarios
+                </a>
+                {% endif %}
+                <a href="{{ url_for('mi_cuenta') }}"
+                    class="nav-link {% if request.endpoint == 'mi_cuenta' %}active{% endif %}" id="nav-mi-cuenta">
+                    <i class="bi bi-key"></i>
+                    Cambiar contraseña
+                </a>
                 <a href="{{ url_for('logout') }}" class="nav-link text-danger">
                     <i class="bi bi-box-arrow-right"></i>
                     Cerrar Sesión

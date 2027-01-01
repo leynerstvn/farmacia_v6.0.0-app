@@ -1,8 +1,8 @@
 """
-Agrega unidades por blíster/caja a los productos y la presentación a ventas y compras.
+Agrega a una base de datos existente las columnas que necesita la versión actual del sistema.
 
-    python migrar_unidades_presentacion.py            # migra (en SQLite crea antes una copia de respaldo)
-    python migrar_unidades_presentacion.py --revisar  # solo muestra qué falta, sin cambiar nada
+    python actualizar_bd.py            # actualiza (en SQLite crea antes una copia de respaldo)
+    python actualizar_bd.py --revisar  # solo muestra qué falta, sin cambiar nada
 
 - Los productos existentes quedan con 10 unidades por blíster y 100 por caja (lo que usaba el sistema).
 - No modifica el stock, los precios ni los totales.
@@ -29,6 +29,15 @@ COLUMNAS = {
         'presentacion': 'VARCHAR(20)',
         'unidades_ingresadas': 'INTEGER',
     },
+    # Las ventas anteriores a la caja quedan sin usuario ni turno
+    'ventas': {
+        'usuario_id': 'INTEGER',
+        'turno_id': 'INTEGER',
+    },
+    'usuarios': {
+        'activo': 'BOOLEAN NOT NULL DEFAULT 1',
+        'descuento_max': 'FLOAT NOT NULL DEFAULT 10',
+    },
 }
 
 # Solo completan filas vacías, por eso repetirlos no altera datos ya migrados.
@@ -47,6 +56,8 @@ CONTROLES = [
     'SELECT COUNT(*), COALESCE(SUM(stock), 0) FROM productos',
     'SELECT COUNT(*), COALESCE(SUM(cantidad), 0), COALESCE(SUM(unidades_descontadas), 0) FROM detalle_ventas',
     'SELECT COUNT(*), COALESCE(SUM(cantidad), 0) FROM detalle_compras',
+    'SELECT COUNT(*), COALESCE(SUM(total), 0) FROM ventas',
+    'SELECT COUNT(*) FROM usuarios',
 ]
 
 

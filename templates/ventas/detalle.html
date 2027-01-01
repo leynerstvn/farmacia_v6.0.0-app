@@ -12,9 +12,11 @@
         </span>
     </div>
     <div class="d-flex gap-2">
+        {% if puede_editar_venta(venta) %}
         <a href="{{ url_for('venta_editar', id=venta.id) }}" class="btn btn-outline-warning">
             <i class="bi bi-pencil"></i> Editar
         </a>
+        {% endif %}
         <a href="{{ url_for('venta_imprimir_boleta', id=venta.id) }}" target="_blank" class="btn btn-outline-info">
             <i class="bi bi-receipt"></i> Boleta
         </a>
