@@ -57,9 +57,17 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Precio de Compra (S/.) *</label>
-                            <input type="number" name="precio_compra" class="form-control" step="0.01" min="0" required
-                                value="{{ producto.precio_compra if producto else '' }}" placeholder="0.00"
-                                id="input-precio-compra">
+                            <div class="input-group">
+                                <input type="number" name="precio_compra" class="form-control" step="any" min="0" required
+                                    value="{{ producto.precio_compra|round(6) if producto else '' }}" placeholder="0.00"
+                                    id="input-precio-compra">
+                                <select name="precio_compra_por" class="form-select" id="select-compra-por" style="max-width: 130px;">
+                                    <option value="Unidad">por unidad</option>
+                                    <option value="Blíster">por blíster</option>
+                                    <option value="Caja">por caja</option>
+                                </select>
+                            </div>
+                            <small class="text-white-50" id="costo-por-unidad"></small>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label" id="label-precio-venta">Precio de Venta (S/.) *</label>
@@ -73,7 +81,7 @@
                             <div class="card mt-2" style="background: rgba(99, 102, 241, 0.08); border: 1px dashed rgba(99, 102, 241, 0.3);">
                                 <div class="card-body py-3">
                                     <h6 class="mb-3" style="color: var(--primary-light); font-size: 0.9rem;">
-                                        <i class="bi bi-layers me-1"></i>Precios por Presentación
+                                        <i class="bi bi-layers me-1"></i>Precios y Unidades por Presentación
                                     </h6>
                                     <div class="row g-3">
                                         <div class="col-md-6">
@@ -89,6 +97,20 @@
                                                 value="{{ producto.precio_caja if producto and producto.precio_caja else '' }}" placeholder="0.00"
                                                 id="input-precio-caja">
                                             <small class="text-white-50">Opcional - Dejar vacío si no aplica</small>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label"><i class="bi bi-grid-3x3 me-1"></i>Unidades por Blíster</label>
+                                            <input type="number" name="unidades_por_blister" class="form-control input-unidades" step="1" min="1" required
+                                                value="{{ producto.unidades_por_blister if producto else 10 }}"
+                                                id="input-unidades-blister">
+                                            <small class="text-white-50">Cuántas unidades trae cada blíster</small>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label"><i class="bi bi-box me-1"></i>Unidades por Caja</label>
+                                            <input type="number" name="unidades_por_caja" class="form-control input-unidades" step="1" min="1" required
+                                                value="{{ producto.unidades_por_caja if producto else 100 }}"
+                                                id="input-unidades-caja">
+                                            <small class="text-white-50">Cuántas unidades trae cada caja</small>
                                         </div>
                                     </div>
                                 </div>
@@ -136,6 +158,12 @@
         const categoria = document.getElementById('select-categoria').value;
         const seccion = document.getElementById('seccion-presentaciones');
         const labelPrecio = document.getElementById('label-precio-venta');
+        // Ocultos no se envían ni bloquean el formulario
+        document.querySelectorAll('.input-unidades').forEach(i => i.disabled = categoria !== 'Medicamentos');
+        const compraPor = document.getElementById('select-compra-por');
+        compraPor.disabled = categoria !== 'Medicamentos';
+        compraPor.style.display = compraPor.disabled ? 'none' : '';
+        mostrarCostoPorUnidad();
         
         if (categoria === 'Medicamentos') {
             seccion.style.display = 'block';
@@ -145,6 +173,17 @@
             labelPrecio.textContent = 'Precio de Venta (S/.) *';
         }
     }
+
+    // Muestra a cuánto equivale por unidad el costo de un blíster o una caja
+    function mostrarCostoPorUnidad() {
+        const compraPor = document.getElementById('select-compra-por');
+        const campo = { 'Blíster': 'input-unidades-blister', 'Caja': 'input-unidades-caja' }[compraPor.value];
+        const unidades = campo ? parseInt(document.getElementById(campo).value) : 0;
+        const precio = parseFloat(document.getElementById('input-precio-compra').value);
+        document.getElementById('costo-por-unidad').textContent = !compraPor.disabled && unidades > 0 && precio >= 0
+            ? `Equivale a S/.${(precio / unidades).toFixed(4)} por unidad (${unidades} unidades). Se guardará por unidad.` : '';
+    }
+    document.getElementById('form-producto').addEventListener('input', mostrarCostoPorUnidad);
 
     document.getElementById('select-categoria').addEventListener('change', togglePresentaciones);
     

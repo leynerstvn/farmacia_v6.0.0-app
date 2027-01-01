@@ -51,40 +51,8 @@
         opacity: 0.85;
         background: rgba(255,255,255,0.1);
     }
-
-    /* Modal de presentación */
-    .modal-presentacion-overlay {
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.6); z-index: 9999;
-        display: flex; align-items: center; justify-content: center;
-        backdrop-filter: blur(4px);
-    }
-    .modal-presentacion {
-        background: var(--card-bg, #1e1e2e); border-radius: 16px;
-        padding: 24px; max-width: 400px; width: 90%;
-        border: 1px solid rgba(255,255,255,0.1);
-        box-shadow: 0 20px 60px rgba(0,0,0,0.5);
-    }
-    .btn-presentacion {
-        border: 2px solid rgba(255,255,255,0.15); border-radius: 12px;
-        padding: 12px 8px; text-align: center; cursor: pointer;
-        transition: all 0.2s ease; background: rgba(255,255,255,0.04);
-        color: #ccc; flex: 1;
-    }
-    .btn-presentacion:hover {
-        background: rgba(99,102,241,0.15); border-color: rgba(99,102,241,0.5);
-        color: #fff; transform: translateY(-2px);
-    }
-    .btn-presentacion .precio-pres {
-        font-size: 1.1rem; font-weight: 700; color: #6ee7b7; display: block; margin-top: 4px;
-    }
-    .btn-presentacion .nombre-pres {
-        font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
-    }
-    .btn-presentacion.disabled-pres {
-        opacity: 0.3; pointer-events: none;
-    }
 </style>
+{% include 'partials/modal_presentacion_css.html' %}
 {% endblock %}
 
 {% block content %}
@@ -125,6 +93,8 @@
                         data-categoria="{{ p.categoria|default('General') }}"
                         data-precio-blister="{{ p.precio_blister or 0 }}"
                         data-precio-caja="{{ p.precio_caja or 0 }}"
+                        data-unidades-blister="{{ p.unidades_por_blister }}"
+                        data-unidades-caja="{{ p.unidades_por_caja }}"
                         style="cursor: pointer;"
                         onclick="seleccionarProducto(this)">
                         <div class="item-info">
@@ -254,50 +224,52 @@
         const categoria = el.dataset.categoria || 'General';
         const precioBlister = parseFloat(el.dataset.precioBlister) || 0;
         const precioCaja = parseFloat(el.dataset.precioCaja) || 0;
+        const uBlister = parseInt(el.dataset.unidadesBlister);
+        const uCaja = parseInt(el.dataset.unidadesCaja);
 
         // Si NO es medicamento, agregar directo
         if (categoria !== 'Medicamentos') {
-            agregarAlCarrito(id, nombre, precio, stock, 'Unidad');
+            agregarAlCarrito(id, nombre, precio, stock, 'Unidad', 1);
             return;
         }
 
         // Si es medicamento pero no tiene precios de blíster ni caja, agregar directo
         if (precioBlister <= 0 && precioCaja <= 0) {
-            agregarAlCarrito(id, nombre, precio, stock, 'Unidad');
+            agregarAlCarrito(id, nombre, precio, stock, 'Unidad', 1);
             return;
         }
 
         // Mostrar modal de selección de presentación
-        mostrarModalPresentacion(id, nombre, precio, stock, precioBlister, precioCaja);
+        mostrarModalPresentacion(id, nombre, precio, stock, precioBlister, precioCaja, uBlister, uCaja);
     }
 
-    function mostrarModalPresentacion(id, nombre, precioUnidad, stock, precioBlister, precioCaja) {
+    function mostrarModalPresentacion(id, nombre, precioUnidad, stock, precioBlister, precioCaja, uBlister, uCaja) {
         // Crear overlay
         const overlay = document.createElement('div');
         overlay.className = 'modal-presentacion-overlay';
         overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
-        const blisterClass = precioBlister > 0 ? '' : 'disabled-pres';
-        const cajaClass = precioCaja > 0 ? '' : 'disabled-pres';
+        const blisterClass = precioBlister > 0 && stock >= uBlister ? '' : 'disabled-pres';
+        const cajaClass = precioCaja > 0 && stock >= uCaja ? '' : 'disabled-pres';
 
         overlay.innerHTML = `
             <div class="modal-presentacion">
                 <h5 class="text-white mb-1"><i class="bi bi-capsule me-2"></i>${nombre}</h5>
                 <p class="text-white-50 mb-3" style="font-size: 0.85rem;">Selecciona la presentación para esta venta:</p>
                 <div class="d-flex gap-2">
-                    <div class="btn-presentacion" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioUnidad}, ${stock}, 'Unidad'); this.closest('.modal-presentacion-overlay').remove();">
+                    <div class="btn-presentacion" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioUnidad}, ${stock}, 'Unidad', 1); this.closest('.modal-presentacion-overlay').remove();">
                         <i class="bi bi-capsule" style="font-size: 1.3rem;"></i>
                         <span class="nombre-pres d-block mt-1">Unidad</span>
                         <span class="precio-pres">S/.${precioUnidad.toFixed(2)}</span>
                     </div>
-                    <div class="btn-presentacion ${blisterClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioBlister}, ${stock}, 'Blíster'); this.closest('.modal-presentacion-overlay').remove();">
+                    <div class="btn-presentacion ${blisterClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioBlister}, ${stock}, 'Blíster', ${uBlister}); this.closest('.modal-presentacion-overlay').remove();">
                         <i class="bi bi-grid-3x3" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">Blíster</span>
+                        <span class="nombre-pres d-block mt-1">Blíster x${uBlister}</span>
                         <span class="precio-pres">${precioBlister > 0 ? 'S/.' + precioBlister.toFixed(2) : 'N/A'}</span>
                     </div>
-                    <div class="btn-presentacion ${cajaClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioCaja}, ${stock}, 'Caja'); this.closest('.modal-presentacion-overlay').remove();">
+                    <div class="btn-presentacion ${cajaClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioCaja}, ${stock}, 'Caja', ${uCaja}); this.closest('.modal-presentacion-overlay').remove();">
                         <i class="bi bi-box" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">Caja</span>
+                        <span class="nombre-pres d-block mt-1">Caja x${uCaja}</span>
                         <span class="precio-pres">${precioCaja > 0 ? 'S/.' + precioCaja.toFixed(2) : 'N/A'}</span>
                     </div>
                 </div>
@@ -309,22 +281,29 @@
         document.body.appendChild(overlay);
     }
 
-    function elegirPresentacion(id, nombre, precio, stock, presentacion) {
-        agregarAlCarrito(id, nombre, precio, stock, presentacion);
+    function elegirPresentacion(id, nombre, precio, stock, presentacion, unidades) {
+        agregarAlCarrito(id, nombre, precio, stock, presentacion, unidades);
     }
 
-    function agregarAlCarrito(id, nombre, precio, stockMax, presentacion) {
+    // Máximo de esta línea: el stock (en unidades) se comparte entre todas las
+    // presentaciones del mismo producto que haya en el carrito.
+    function cantidadMaxima(item) {
+        const enOtrasLineas = carrito
+            .filter(i => i.id === item.id && i !== item)
+            .reduce((suma, i) => suma + i.cantidad * i.unidades, 0);
+        return Math.max(0, Math.floor((item.stock - enOtrasLineas) / item.unidades));
+    }
+
+    function agregarAlCarrito(id, nombre, precio, stock, presentacion, unidades) {
         // Buscar si ya existe con la misma presentación
         const existente = carrito.find(item => item.id === id && item.presentacion === presentacion);
-        if (existente) {
-            if (existente.cantidad >= stockMax) {
-                alert('Stock insuficiente para ' + nombre);
-                return;
-            }
-            existente.cantidad++;
-        } else {
-            carrito.push({ id, nombre, precio, cantidad: 1, stockMax, presentacion: presentacion || 'Unidad' });
+        const item = existente || { id, nombre, precio, cantidad: 0, stock, presentacion, unidades };
+        if (item.cantidad >= cantidadMaxima(item)) {
+            alert('Stock insuficiente para ' + nombre);
+            return;
         }
+        item.cantidad++;
+        if (!existente) carrito.push(item);
         renderCarrito();
     }
 
@@ -338,7 +317,7 @@
         if (!item) return;
         let nuevaCantidad = item.cantidad + delta;
         if (nuevaCantidad <= 0) { eliminarDelCarrito(idx); return; }
-        if (nuevaCantidad > item.stockMax) { nuevaCantidad = item.stockMax; alert('Stock máximo alcanzado'); }
+        if (nuevaCantidad > cantidadMaxima(item)) { nuevaCantidad = Math.max(1, cantidadMaxima(item)); alert('Stock máximo alcanzado'); }
         item.cantidad = nuevaCantidad;
         renderCarrito();
     }
@@ -348,7 +327,7 @@
         if (!item) return;
         let nuevaCantidad = parseInt(valor);
         if (isNaN(nuevaCantidad) || nuevaCantidad <= 0) nuevaCantidad = 1;
-        if (nuevaCantidad > item.stockMax) { nuevaCantidad = item.stockMax; alert('Stock máximo alcanzado'); }
+        if (nuevaCantidad > cantidadMaxima(item)) { nuevaCantidad = Math.max(1, cantidadMaxima(item)); alert('Stock máximo alcanzado'); }
         item.cantidad = nuevaCantidad;
         renderCarrito();
     }
@@ -394,7 +373,7 @@
                         <input type="number" 
                             class="form-control form-control-sm text-center mx-1 bg-transparent text-white border-secondary no-spin"
                             style="width: 50px; font-weight: 600; padding: 2px 4px; box-shadow: none;" 
-                            value="${item.cantidad}" min="1" max="${item.stockMax}" 
+                            value="${item.cantidad}" min="1" max="${cantidadMaxima(item)}" 
                             onchange="actualizarCantidad(${idx}, this.value)">
                         <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidad(${idx}, 1)" style="padding: 2px 8px;">
                             <i class="bi bi-plus"></i>

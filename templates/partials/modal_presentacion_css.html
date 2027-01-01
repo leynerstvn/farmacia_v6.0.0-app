@@ -1,0 +1,34 @@
+<style>
+    /* Modal de presentación */
+    .modal-presentacion-overlay {
+        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+        background: rgba(0,0,0,0.6); z-index: 9999;
+        display: flex; align-items: center; justify-content: center;
+        backdrop-filter: blur(4px);
+    }
+    .modal-presentacion {
+        background: var(--card-bg, #1e1e2e); border-radius: 16px;
+        padding: 24px; max-width: 400px; width: 90%;
+        border: 1px solid rgba(255,255,255,0.1);
+        box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    }
+    .btn-presentacion {
+        border: 2px solid rgba(255,255,255,0.15); border-radius: 12px;
+        padding: 12px 8px; text-align: center; cursor: pointer;
+        transition: all 0.2s ease; background: rgba(255,255,255,0.04);
+        color: #ccc; flex: 1;
+    }
+    .btn-presentacion:hover {
+        background: rgba(99,102,241,0.15); border-color: rgba(99,102,241,0.5);
+        color: #fff; transform: translateY(-2px);
+    }
+    .btn-presentacion .precio-pres {
+        font-size: 1.1rem; font-weight: 700; color: #6ee7b7; display: block; margin-top: 4px;
+    }
+    .btn-presentacion .nombre-pres {
+        font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .btn-presentacion.disabled-pres {
+        opacity: 0.3; pointer-events: none;
+    }
+</style>
