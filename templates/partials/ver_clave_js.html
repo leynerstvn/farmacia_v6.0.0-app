@@ -1,0 +1,26 @@
+<script>
+    // Botón del ojito para ver u ocultar lo que se escribe en cada campo de contraseña.
+    document.querySelectorAll('input[type="password"]').forEach(campo => {
+        let grupo = campo.closest('.input-group');
+        if (!grupo) {
+            grupo = document.createElement('div');
+            grupo.className = 'input-group flex-nowrap';
+            campo.before(grupo);
+            grupo.append(campo);
+        }
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'btn btn-secondary';
+        const mostrar = visible => {
+            campo.type = visible ? 'text' : 'password';
+            boton.title = visible ? 'Ocultar contraseña' : 'Ver contraseña';
+            boton.setAttribute('aria-label', boton.title);
+            boton.innerHTML = `<i class="bi bi-eye${visible ? '-slash' : ''}"></i>`;
+        };
+        mostrar(false);
+        boton.addEventListener('click', () => mostrar(campo.type === 'password'));
+        // Se oculta al enviar, para que el navegador no la guarde como texto común.
+        campo.form?.addEventListener('submit', () => mostrar(false));
+        campo.after(boton);
+    });
+</script>

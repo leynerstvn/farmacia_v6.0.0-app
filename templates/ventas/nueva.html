@@ -3,189 +3,188 @@
 
 {% block extra_css %}
 <style>
-    /* Chrome, Safari, Edge, Opera */
-    input[type=number]::-webkit-outer-spin-button,
-    input[type=number]::-webkit-inner-spin-button {
-      -webkit-appearance: none;
-      margin: 0;
-    }
+    .pv { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; height: calc(100vh - 112px); min-height: 560px; }
+    .pv-panel { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+    .pv-titulo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .pv-titulo h1 { font-size: 24px; font-weight: 700; margin: 0; }
+    .pv-titulo a { color: var(--text-secondary2); text-decoration: none; font-size: 14px; }
+    .pv-titulo a:hover { color: #fff; }
+    .pv ::-webkit-scrollbar { width: 8px; }
+    .pv ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 8px; }
+    .pv ::-webkit-scrollbar-track { background: transparent; }
 
-    /* Firefox */
-    input[type=number] {
-      -moz-appearance: textfield;
-    }
+    /* Buscador y categorías */
+    .pv-filtros { padding: 16px 16px 12px; border-bottom: 1px solid var(--border-color); }
+    .pv-filtros .search-bar .form-control { padding-top: 13px; padding-bottom: 13px; font-size: 16px; }
+    .pv-filtros .search-bar .form-control::placeholder { color: #a1a1aa; }
+    .pv-filtros .search-bar i { color: #a1a1aa; }
+    .pv-categorias { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .pv-categoria { border: 1px solid #3f3f46; background: transparent; color: #d4d4d8; border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 500; }
+    .pv-categoria:hover { border-color: var(--primary-light); color: #fff; }
+    .pv-categoria.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
-    /* Botones de método de pago */
-    .btn-pago {
-        border: 2px solid transparent;
-        font-size: 0.82rem;
-        font-weight: 600;
-        padding: 6px 4px;
-        border-radius: 8px;
-        transition: all 0.2s ease;
-        opacity: 0.55;
-        background: rgba(255,255,255,0.06);
-        color: #ccc;
+    /* Productos */
+    .pv-productos { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: max-content; gap: 12px; }
+    .pv-producto { display: flex; flex-direction: column; text-align: left; background: #232326; border: 1px solid #303035; border-radius: 12px; padding: 14px; color: var(--text-primary); transition: border-color 0.15s, background 0.15s; }
+    .pv-producto:hover, .pv-producto:focus-visible { border-color: var(--primary-light); background: #2a2a30; outline: none; }
+    .pv-producto.en-carrito { border-color: var(--secondary); }
+    .pv-nombre { font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .pv-descripcion { font-size: 12px; color: var(--text-secondary2); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .pv-presentaciones { font-size: 12px; color: #a5b4fc; margin-top: 6px; }
+    .pv-pie { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 12px; }
+    .pv-precio { font-size: 18px; font-weight: 700; }
+    .pv-stock { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+    .pv-stock.bajo { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+    .pv-stock.agotado { background: rgba(244, 63, 94, 0.15); color: #fda4af; }
+    .pv-vencidas { font-size: 12px; color: #fda4af; margin-top: 6px; }
+    .pv-vacio { grid-column: 1 / -1; text-align: center; color: var(--text-secondary2); padding: 48px 16px; }
+
+    /* Carrito */
+    .pv-cabecera { display: flex; justify-content: space-between; align-items: center; padding: 16px; border-bottom: 1px solid var(--border-color); font-weight: 600; }
+    .pv-vaciar { background: none; border: none; color: #fda4af; font-size: 13px; }
+    .pv-vaciar:hover { text-decoration: underline; }
+    .pv-lineas { flex: 1; overflow-y: auto; padding: 0 16px; min-height: 120px; }
+    .pv-sin-lineas { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-secondary2); font-size: 14px; }
+    .pv-sin-lineas i { font-size: 36px; color: #52525b; margin-bottom: 8px; }
+    .pv-linea { padding: 12px 0; border-bottom: 1px solid #2c2c31; }
+    .pv-linea:last-child { border-bottom: none; }
+    .pv-fila { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .pv-linea .pv-fila + .pv-fila { margin-top: 8px; }
+    .pv-linea small { color: var(--text-secondary2); }
+    .pv-importe { font-weight: 700; white-space: nowrap; }
+    .pv-quitar { background: none; border: none; color: #a1a1aa; padding: 4px 6px; }
+    .pv-quitar:hover { color: #fda4af; }
+    .pv-cantidad { display: flex; align-items: center; background: #27272a; border-radius: 10px; }
+    .pv-cantidad button { background: none; border: none; color: #fff; width: 34px; height: 34px; border-radius: 10px; }
+    .pv-cantidad button:hover { background: #3f3f46; }
+    .pv-cantidad input { width: 46px; background: transparent; border: none; color: #fff; text-align: center; font-weight: 600; }
+    .pv input[type=number] { -moz-appearance: textfield; }
+    .pv input::-webkit-outer-spin-button, .pv input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+    /* Cobro */
+    .pv-cobro { padding: 16px; border-top: 1px solid var(--border-color); background: #18181b; }
+    .pv-cobro label { font-size: 12px; color: var(--text-secondary2); margin-bottom: 4px; display: block; }
+    .pv-datos { display: grid; grid-template-columns: 1fr 116px; gap: 10px; margin-bottom: 12px; }
+    .pv-pagos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .btn-pago { border: 1px solid #3f3f46; background: transparent; color: #d4d4d8; border-radius: 10px; padding: 9px 4px; font-size: 13px; font-weight: 600; }
+    .btn-pago:hover { border-color: #71717a; }
+    .btn-pago-efectivo.active { background: rgba(25, 135, 84, 0.3); border-color: #198754; color: #6ae89f; }
+    .btn-pago-yape.active { background: rgba(128, 0, 255, 0.25); border-color: #8000ff; color: #d0a0ff; }
+    .btn-pago-tarjeta.active { background: rgba(13, 110, 253, 0.25); border-color: #0d6efd; color: #8dbbff; }
+    .pv-resumen { font-size: 14px; color: var(--text-secondary2); }
+    .pv-total { color: #fff; font-weight: 600; margin: 4px 0 12px; }
+    .pv-total strong { font-size: 30px; font-weight: 800; line-height: 1.2; }
+    #btn-procesar-venta { width: 100%; justify-content: center; padding: 14px; font-size: 16px; }
+
+    @media (max-width: 1100px) {
+        .pv { grid-template-columns: minmax(0, 1fr); height: auto; }
+        .pv-productos { max-height: 55vh; }
     }
-    .btn-pago.active {
-        opacity: 1;
-        color: #fff;
-        box-shadow: 0 0 8px 2px rgba(255,255,255,0.15);
-    }
-    .btn-pago-efectivo.active {
-        background: rgba(25, 135, 84, 0.3);
-        border-color: #198754;
-        color: #6ae89f;
-    }
-    .btn-pago-yape.active {
-        background: rgba(128, 0, 255, 0.25);
-        border-color: #8000ff;
-        color: #c17aff;
-    }
-    .btn-pago-tarjeta.active {
-        background: rgba(13, 110, 253, 0.25);
-        border-color: #0d6efd;
-        color: #6ea8fe;
-    }
-    .btn-pago:hover:not(.active) {
-        opacity: 0.85;
-        background: rgba(255,255,255,0.1);
+    @media (max-width: 575px) {
+        .pv-productos { grid-template-columns: minmax(0, 1fr); }
     }
 </style>
 {% include 'partials/modal_presentacion_css.html' %}
 {% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <div>
-        <h1><i class="bi bi-cart-plus-fill me-2"></i>Nueva Venta</h1>
-        <span class="breadcrumb">
-            <a href="{{ url_for('ventas_lista') }}"
-                style="color: var(--primary-light); text-decoration: none;">Ventas</a>
-            / Punto de Venta
-        </span>
-    </div>
+<div class="pv-titulo">
+    <h1>Nueva Venta</h1>
+    <a href="{{ url_for('ventas_lista') }}"><i class="bi bi-clock-history me-1"></i>Ver ventas</a>
 </div>
 
-<div class="row g-4">
-    <!-- Selección de Productos -->
-    <div class="col-md-7">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-box-seam me-2"></i>Seleccionar Productos
+<div class="pv">
+    <!-- Productos -->
+    <section class="pv-panel">
+        <div class="pv-filtros">
+            <div class="search-bar">
+                <i class="bi bi-search"></i>
+                <input type="text" id="buscar-producto" class="form-control" autocomplete="off" autofocus
+                    placeholder="Escanea el código o busca un producto..." aria-label="Buscar producto">
             </div>
-            <div class="card-body">
-                <div class="mb-3">
-                    <label class="form-label">Cliente (opcional)</label>
-                    <input type="text" id="input-cliente" class="form-control" placeholder="Nombre del cliente"
-                        value="Cliente General">
-                </div>
-                <div class="search-bar mb-3">
-                    <i class="bi bi-search"></i>
-                    <input type="text" id="buscar-producto" class="form-control"
-                        placeholder="Escanea el código o busca un producto..." autofocus>
-                </div>
-                <small class="text-warning d-block mb-2" id="aviso-lector"></small>
-                <div id="lista-productos" style="max-height: 400px; overflow-y: auto;">
-                    {% for p in productos %}
-                    {% set vendible = p.stock - vencidas.get(p.id, 0) %}
-                    <div class="cart-item producto-item" data-id="{{ p.id }}" data-nombre="{{ p.nombre }}"
-                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras or '' }}"
-                        data-precio="{{ p.precio_venta }}" data-stock="{{ vendible }}"
-                        data-categoria="{{ p.categoria|default('General') }}"
-                        data-precio-blister="{{ p.precio_blister or 0 }}"
-                        data-precio-caja="{{ p.precio_caja or 0 }}"
-                        data-unidades-blister="{{ p.unidades_por_blister }}"
-                        data-unidades-caja="{{ p.unidades_por_caja }}"
-                        style="cursor: pointer;"
-                        onclick="seleccionarProducto(this)">
-                        <div class="item-info">
-                            <h6>{{ p.nombre }}
-                                {% if p.categoria == 'Medicamentos' %}
-                                <span class="badge" style="background: rgba(99,102,241,0.25); color: #a5b4fc; font-size: 0.6rem; vertical-align: middle;">💊 Medicamento</span>
-                                {% endif %}
-                            </h6>
-                            {% if p.descripcion %}
-                            <small class="text-white d-block mb-1" style="font-size: 0.75rem; opacity: 0.8;">{{ p.descripcion }}</small>
-                            {% endif %}
-                            <small>Precio: S/.{{ "%.2f"|format(p.precio_venta) }}
-                                {% if p.categoria == 'Medicamentos' and p.precio_blister %} | Blíster: S/.{{ "%.2f"|format(p.precio_blister) }}{% endif %}
-                                {% if p.categoria == 'Medicamentos' and p.precio_caja %} | Caja: S/.{{ "%.2f"|format(p.precio_caja) }}{% endif %}
-                                | Stock: {{ vendible }}{% if vendible != p.stock %} <strong class="text-danger">({{ p.stock - vendible }} vencidas)</strong>{% endif %}</small>
-                        </div>
-                        <button class="btn btn-primary btn-sm">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                    </div>
-                    {% endfor %}
-                    {% if not productos %}
-                    <div class="empty-state py-3">
-                        <p class="mb-0">No hay productos con stock disponible</p>
-                    </div>
-                    {% endif %}
-                </div>
+            <small class="text-warning" id="aviso-lector"></small>
+            {% set categorias = productos|map(attribute='categoria')|select|unique|sort|list %}
+            {% if categorias|length > 1 %}
+            <div class="pv-categorias">
+                <button type="button" class="pv-categoria active" data-categoria="">Todos</button>
+                {% for c in categorias %}
+                <button type="button" class="pv-categoria" data-categoria="{{ c }}">{{ c }}</button>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="pv-productos" id="lista-productos">
+            {% for p in productos %}
+            {% set vendible = p.stock - vencidas.get(p.id, 0) %}
+            <button type="button" class="pv-producto producto-item" data-id="{{ p.id }}" data-nombre="{{ p.nombre }}"
+                data-descripcion="{{ p.descripcion or '' }}" data-codigo="{{ p.codigo_barras or '' }}"
+                data-precio="{{ p.precio_venta }}" data-stock="{{ vendible }}"
+                data-categoria="{{ p.categoria or 'General' }}"
+                data-precio-blister="{{ p.precio_blister or 0 }}"
+                data-precio-caja="{{ p.precio_caja or 0 }}"
+                data-unidades-blister="{{ p.unidades_por_blister }}"
+                data-unidades-caja="{{ p.unidades_por_caja }}"
+                onclick="seleccionarProducto(this)">
+                <span class="pv-nombre">{{ p.nombre }}</span>
+                {% if p.descripcion %}<span class="pv-descripcion">{{ p.descripcion }}</span>{% endif %}
+                {% if p.categoria == 'Medicamentos' and (p.precio_blister or p.precio_caja) %}
+                <span class="pv-presentaciones">
+                    {% if p.precio_blister %}Blíster S/.{{ "%.2f"|format(p.precio_blister) }}{% endif %}
+                    {% if p.precio_blister and p.precio_caja %} · {% endif %}
+                    {% if p.precio_caja %}Caja S/.{{ "%.2f"|format(p.precio_caja) }}{% endif %}
+                </span>
+                {% endif %}
+                {% if vendible != p.stock %}<span class="pv-vencidas">{{ p.stock - vendible }} vencidas, no se venden</span>{% endif %}
+                <span class="pv-pie">
+                    <span class="pv-precio">S/.{{ "%.2f"|format(p.precio_venta) }}</span>
+                    <span class="pv-stock {{ 'agotado' if vendible <= 0 else 'bajo' if vendible <= (p.stock_minimo or 0) }}">Stock {{ vendible }}</span>
+                </span>
+            </button>
+            {% endfor %}
+            <div class="pv-vacio" id="sin-resultados" {% if productos %}hidden{% endif %}>
+                {{ 'Ningún producto coincide con la búsqueda.' if productos else 'No hay productos con stock disponible.' }}
             </div>
         </div>
-    </div>
+    </section>
 
     <!-- Carrito -->
-    <div class="col-md-5">
-        <div class="card" style="position: sticky; top: 24px;">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-basket me-2"></i>Carrito de Venta</span>
-                <span class="badge" style="background: var(--primary);" id="badge-items">0 items</span>
-            </div>
-            <div class="card-body">
-                <div id="carrito-items" style="max-height: 300px; overflow-y: auto;">
-                    <div class="empty-state py-3" id="carrito-vacio">
-                        <i class="bi bi-basket" style="font-size: 40px;"></i>
-                        <p class="mt-2 mb-0">Agrega productos al carrito</p>
-                    </div>
-                </div>
-
-                <div class="mb-3 mt-3">
-                    <label class="form-label text-white-50" style="font-size: 0.85rem;">Descuento (%){% if descuento_max < 100 %} · máximo {{ "%g"|format(descuento_max) }}{% endif %}</label>
-                    <input type="number" id="input-descuento" class="form-control bg-dark text-white border-secondary" min="0" max="{{ descuento_max }}" value="0" oninput="renderCarrito()" onchange="this.value = leerDescuento(); renderCarrito()">
-                </div>
-
-                <!-- Método de Pago -->
-                <div class="mb-3">
-                    <label class="form-label text-white-50" style="font-size: 0.85rem;">Método de Pago</label>
-                    <div class="d-flex gap-2">
-                        <button type="button" id="btn-pago-efectivo"
-                            class="btn btn-pago btn-pago-efectivo active flex-fill"
-                            onclick="seleccionarPago('Efectivo')">
-                            <i class="bi bi-cash-coin me-1"></i>Efectivo
-                        </button>
-                        <button type="button" id="btn-pago-yape"
-                            class="btn btn-pago btn-pago-yape flex-fill"
-                            onclick="seleccionarPago('Yape')">
-                            <i class="bi bi-phone me-1"></i>Yape
-                        </button>
-                        <button type="button" id="btn-pago-tarjeta"
-                            class="btn btn-pago btn-pago-tarjeta flex-fill"
-                            onclick="seleccionarPago('Tarjeta')">
-                            <i class="bi bi-credit-card me-1"></i>Tarjeta
-                        </button>
-                    </div>
-                </div>
-
-                <div class="cart-total mt-2">
-                    <div class="total-label">Subtotal</div>
-                    <div class="total-value fs-5" id="subtotal-venta">S/.0.00</div>
-                </div>
-                <!-- Remove the default total formatting, we will inject it correctly from JS -->
-                <div class="cart-total mt-1">
-                    <div class="total-label">TOTAL A PAGAR</div>
-                    <div class="total-value" id="total-venta">S/.0.00</div>
-                </div>
-
-                <button class="btn btn-success w-100 mt-3" id="btn-procesar-venta" onclick="procesarVenta()" disabled>
-                    <i class="bi bi-check-circle"></i> Procesar Venta
-                </button>
-            </div>
+    <section class="pv-panel">
+        <div class="pv-cabecera">
+            <span>Carrito <span class="badge ms-1" style="background: var(--primary);" id="badge-items">0</span></span>
+            <button type="button" class="pv-vaciar" id="btn-vaciar" onclick="vaciarCarrito()" hidden>Vaciar</button>
         </div>
-    </div>
+        <div class="pv-lineas" id="carrito-items"></div>
+        <div class="pv-cobro">
+            <div class="pv-datos">
+                <div>
+                    <label for="input-cliente">Cliente (opcional)</label>
+                    <input type="text" id="input-cliente" class="form-control" placeholder="Nombre del cliente"
+                        value="Cliente General" autocomplete="off" onfocus="this.select()">
+                </div>
+                <div>
+                    <label for="input-descuento">Descuento %{% if descuento_max < 100 %} (máx. {{ "%g"|format(descuento_max) }}){% endif %}</label>
+                    <input type="number" id="input-descuento" class="form-control" min="0" max="{{ descuento_max }}" value="0"
+                        onfocus="this.select()" oninput="renderCarrito()" onchange="this.value = leerDescuento(); renderCarrito()">
+                </div>
+            </div>
+            <div class="pv-pagos" role="group" aria-label="Método de pago">
+                <button type="button" id="btn-pago-efectivo" class="btn-pago btn-pago-efectivo active"
+                    onclick="seleccionarPago('Efectivo')"><i class="bi bi-cash-coin me-1"></i>Efectivo</button>
+                <button type="button" id="btn-pago-yape" class="btn-pago btn-pago-yape"
+                    onclick="seleccionarPago('Yape')"><i class="bi bi-phone me-1"></i>Yape</button>
+                <button type="button" id="btn-pago-tarjeta" class="btn-pago btn-pago-tarjeta"
+                    onclick="seleccionarPago('Tarjeta')"><i class="bi bi-credit-card me-1"></i>Tarjeta</button>
+            </div>
+            <div id="resumen-descuento" hidden>
+                <div class="pv-fila pv-resumen"><span>Subtotal</span><span id="subtotal-venta"></span></div>
+                <div class="pv-fila pv-resumen"><span id="descuento-etiqueta"></span><span id="descuento-monto"></span></div>
+            </div>
+            <div class="pv-fila pv-total"><span>Total a pagar</span><strong id="total-venta">S/.0.00</strong></div>
+            <button type="button" class="btn btn-success" id="btn-procesar-venta" onclick="procesarVenta()" disabled>
+                <i class="bi bi-check-circle"></i> Procesar Venta
+            </button>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
@@ -194,6 +193,7 @@
 <script>
     let carrito = [];
     let metodoPagoSeleccionado = 'Efectivo';
+    let procesandoVenta = false;
 
     function seleccionarPago(metodo) {
         metodoPagoSeleccionado = metodo;
@@ -206,19 +206,39 @@
 
     // Filtro de búsqueda
     const inputBuscar = document.getElementById('buscar-producto');
-    inputBuscar.addEventListener('input', function () {
-        const filtro = this.value.toLowerCase().trim();
-        document.querySelectorAll('.producto-item').forEach(item => {
-            const nombre = item.dataset.nombre.toLowerCase();
-            const descripcion = (item.dataset.descripcion || '').toLowerCase();
-            const codigo = (item.dataset.codigo || '').toLowerCase();
-            if (filtro === '') { item.style.display = 'flex'; }
-            else if (nombre.includes(filtro) || descripcion.includes(filtro) || codigo.includes(filtro)) { item.style.display = 'flex'; }
-            else { item.style.display = 'none'; }
-        });
-    });
+    const productos = Array.from(document.querySelectorAll('.producto-item'));
+    let categoriaActiva = '';
 
-    // Nueva función: al hacer clic en un producto
+    function filtrarProductos() {
+        const filtro = inputBuscar.value.toLowerCase().trim();
+        let visibles = 0;
+        productos.forEach(item => {
+            const d = item.dataset;
+            const coincide = (!categoriaActiva || d.categoria === categoriaActiva)
+                && [d.nombre, d.descripcion, d.codigo].some(texto => texto.toLowerCase().includes(filtro));
+            item.style.display = coincide ? '' : 'none';
+            if (coincide) visibles++;
+        });
+        document.getElementById('sin-resultados').hidden = visibles > 0;
+    }
+    inputBuscar.addEventListener('input', filtrarProductos);
+
+    document.querySelectorAll('.pv-categoria').forEach(boton => boton.addEventListener('click', () => {
+        document.querySelector('.pv-categoria.active').classList.remove('active');
+        boton.classList.add('active');
+        categoriaActiva = boton.dataset.categoria;
+        filtrarProductos();
+        volverAlBuscador();
+    }));
+
+    // El cursor vuelve al buscador para poder escanear el siguiente producto.
+    // En pantallas táctiles no, porque abriría el teclado.
+    function volverAlBuscador() {
+        if (matchMedia('(pointer: fine)').matches) inputBuscar.focus();
+    }
+
+    const escapar = texto => texto.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
     activarLector(inputBuscar, '.producto-item', seleccionarProducto);
 
     function seleccionarProducto(el) {
@@ -310,11 +330,23 @@
         item.cantidad++;
         if (!existente) carrito.push(item);
         renderCarrito();
+        if (!existente) {
+            const lineas = document.getElementById('carrito-items');
+            lineas.scrollTop = lineas.scrollHeight;  // que se vea lo recién agregado
+        }
+        volverAlBuscador();
     }
 
     function eliminarDelCarrito(idx) {
         carrito.splice(idx, 1);
         renderCarrito();
+    }
+
+    function vaciarCarrito() {
+        if (!confirm('¿Quitar todos los productos del carrito?')) return;
+        carrito = [];
+        renderCarrito();
+        volverAlBuscador();
     }
 
     function cambiarCantidad(idx, delta) {
@@ -344,77 +376,48 @@
         return Math.min(Math.max(valor, 0), DESCUENTO_MAX);
     }
 
+    const soles = monto => 'S/.' + monto.toFixed(2);
+
     function renderCarrito() {
-        const container = document.getElementById('carrito-items');
+        const subtotal = carrito.reduce((suma, i) => suma + i.precio * i.cantidad, 0);
+        const descuento = leerDescuento();
+        const montoDescuento = subtotal * (descuento / 100);
 
-        if (carrito.length === 0) {
-            container.innerHTML = `
-                <div class="empty-state py-3" id="carrito-vacio">
-                    <i class="bi bi-basket" style="font-size: 40px;"></i>
-                    <p class="mt-2 mb-0">Agrega productos al carrito</p>
-                </div>
-            `;
-            document.getElementById('subtotal-venta').textContent = 'S/.0.00';
-            document.getElementById('total-venta').textContent = 'S/.0.00';
-            document.getElementById('badge-items').textContent = '0 items';
-            document.getElementById('btn-procesar-venta').disabled = true;
-            return;
-        }
-
-        let html = '';
-        let total = 0;
-        let totalItems = 0;
-
-        carrito.forEach((item, idx) => {
-            const subtotal = item.precio * item.cantidad;
-            total += subtotal;
-            totalItems += item.cantidad;
-            const presLabel = item.presentacion
-                ? `<span class="badge ms-1" style="background:rgba(99,102,241,0.25);color:#a5b4fc;font-size:0.65rem;">${item.presentacion}</span>`
-                : '';
-            html += `
-                <div class="cart-item">
-                    <div class="item-info" style="flex: 1;">
-                        <h6>${item.nombre} ${presLabel}</h6>
-                        <small>S/.${item.precio.toFixed(2)} x ${item.cantidad} = <strong>S/.${subtotal.toFixed(2)}</strong></small>
+        document.getElementById('carrito-items').innerHTML = carrito.map((item, idx) => `
+            <div class="pv-linea">
+                <div class="pv-fila">
+                    <div>
+                        <div class="pv-nombre">${escapar(item.nombre)}</div>
+                        <small>${item.presentacion} · ${soles(item.precio)} c/u</small>
                     </div>
-                    <div class="d-flex align-items-center gap-1">
-                        <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidad(${idx}, -1)" style="padding: 2px 8px;">
-                            <i class="bi bi-dash"></i>
-                        </button>
-                        <input type="number" 
-                            class="form-control form-control-sm text-center mx-1 bg-transparent text-white border-secondary no-spin"
-                            style="width: 50px; font-weight: 600; padding: 2px 4px; box-shadow: none;" 
-                            value="${item.cantidad}" min="1" max="${cantidadMaxima(item)}" 
-                            onchange="actualizarCantidad(${idx}, this.value)">
-                        <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidad(${idx}, 1)" style="padding: 2px 8px;">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                        <button class="btn btn-danger btn-sm ms-1" onclick="eliminarDelCarrito(${idx})" style="padding: 2px 8px;">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
+                    <button type="button" class="pv-quitar" onclick="eliminarDelCarrito(${idx})" title="Quitar" aria-label="Quitar">
+                        <i class="bi bi-trash"></i>
+                    </button>
                 </div>
-            `;
-        });
+                <div class="pv-fila">
+                    <div class="pv-cantidad">
+                        <button type="button" onclick="cambiarCantidad(${idx}, -1)" aria-label="Menos"><i class="bi bi-dash"></i></button>
+                        <input type="number" value="${item.cantidad}" min="1" max="${cantidadMaxima(item)}" aria-label="Cantidad"
+                            onfocus="this.select()" onchange="actualizarCantidad(${idx}, this.value)">
+                        <button type="button" onclick="cambiarCantidad(${idx}, 1)" aria-label="Más"><i class="bi bi-plus"></i></button>
+                    </div>
+                    <span class="pv-importe">${soles(item.precio * item.cantidad)}</span>
+                </div>
+            </div>`).join('') || `
+            <div class="pv-sin-lineas"><i class="bi bi-basket"></i>Agrega productos al carrito</div>`;
 
-        const descuentoPorcentaje = leerDescuento();
-        let montoDescuento = total * (descuentoPorcentaje / 100);
-        let totalFinal = total - montoDescuento;
+        const enCarrito = new Set(carrito.map(i => String(i.id)));
+        productos.forEach(p => p.classList.toggle('en-carrito', enCarrito.has(p.dataset.id)));
 
-        container.innerHTML = html;
-        document.getElementById('subtotal-venta').textContent = 'S/.' + total.toFixed(2);
-        if (descuentoPorcentaje > 0) {
-            document.getElementById('total-venta').innerHTML = 'S/.' + totalFinal.toFixed(2) + 
-                '<div style="font-size: 0.6em; color: var(--bs-warning); line-height: 1;">(-S/.' + montoDescuento.toFixed(2) + ' / ' + descuentoPorcentaje + '%)</div>';
-        } else {
-            document.getElementById('total-venta').textContent = 'S/.' + totalFinal.toFixed(2);
-        }
-        document.getElementById('badge-items').textContent = totalItems + ' items';
-        document.getElementById('btn-procesar-venta').disabled = false;
+        document.getElementById('badge-items').textContent = carrito.reduce((suma, i) => suma + i.cantidad, 0);
+        document.getElementById('btn-vaciar').hidden = !carrito.length;
+        document.getElementById('resumen-descuento').hidden = !(carrito.length && descuento > 0);
+        document.getElementById('subtotal-venta').textContent = soles(subtotal);
+        document.getElementById('descuento-etiqueta').textContent = `Descuento ${descuento}%`;
+        document.getElementById('descuento-monto').textContent = '-' + soles(montoDescuento);
+        document.getElementById('total-venta').textContent = soles(subtotal - montoDescuento);
+        document.getElementById('btn-procesar-venta').disabled = !carrito.length || procesandoVenta;
     }
-
-    let procesandoVenta = false;
 
     function procesarVenta() {
         if (carrito.length === 0) return;
@@ -462,5 +465,7 @@
                 btnProcesar.innerHTML = '<i class="bi bi-check-circle"></i> Procesar Venta';
             });
     }
+
+    renderCarrito();
 </script>
 {% endblock %}
