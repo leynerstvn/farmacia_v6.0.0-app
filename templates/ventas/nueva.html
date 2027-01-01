@@ -118,6 +118,7 @@
             {% set vendible = p.stock - vencidas.get(p.id, 0) %}
             <button type="button" class="pv-producto producto-item" data-id="{{ p.id }}" data-nombre="{{ p.nombre }}"
                 data-descripcion="{{ p.descripcion or '' }}" data-codigo="{{ p.codigo_barras or '' }}"
+                data-laboratorio="{{ p.laboratorio or '' }}"
                 data-precio="{{ p.precio_venta }}" data-stock="{{ vendible }}"
                 data-categoria="{{ p.categoria or 'General' }}"
                 data-precio-blister="{{ p.precio_blister or 0 }}"
@@ -127,6 +128,7 @@
                 onclick="seleccionarProducto(this)">
                 <span class="pv-nombre">{{ p.nombre }}</span>
                 {% if p.descripcion %}<span class="pv-descripcion">{{ p.descripcion }}</span>{% endif %}
+                {% if p.laboratorio %}<span class="pv-descripcion">Lab. {{ p.laboratorio }}</span>{% endif %}
                 {% if p.categoria == 'Medicamentos' and (p.precio_blister or p.precio_caja) %}
                 <span class="pv-presentaciones">
                     {% if p.precio_blister %}Blíster S/.{{ "%.2f"|format(p.precio_blister) }}{% endif %}
@@ -215,7 +217,7 @@
         productos.forEach(item => {
             const d = item.dataset;
             const coincide = (!categoriaActiva || d.categoria === categoriaActiva)
-                && [d.nombre, d.descripcion, d.codigo].some(texto => texto.toLowerCase().includes(filtro));
+                && [d.nombre, d.descripcion, d.laboratorio, d.codigo].some(texto => texto.toLowerCase().includes(filtro));
             item.style.display = coincide ? '' : 'none';
             if (coincide) visibles++;
         });

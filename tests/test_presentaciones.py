@@ -155,6 +155,16 @@ class PresentacionesTest(unittest.TestCase):
         self.assertEqual(self.c.get('/').status_code, 200)
         self.assertEqual(self.c.get('/ventas/exportar').status_code, 200)
 
+    def test_laboratorio(self):
+        self.c.post('/productos/nuevo', data=self.form(laboratorio=' Medifarma '))
+        nuevo = Producto.query.filter_by(nombre='X').one()
+        self.assertEqual(nuevo.laboratorio, 'Medifarma')
+        self.assertIn('Lab. Medifarma', self.c.get('/productos?buscar=medifa').text)
+        self.assertIn('<option value="Medifarma">', self.c.get('/productos/nuevo').text)
+        self.c.post(f'/productos/{nuevo.id}/editar', data=self.form(laboratorio='Portugal'))
+        db.session.expire_all()
+        self.assertEqual(nuevo.laboratorio, 'Portugal')
+
     def test_formulario_producto(self):
         self.c.post('/productos/nuevo', data=self.form(unidades_por_blister='12', unidades_por_caja='36'))
         nuevo = Producto.query.filter_by(nombre='X').one()

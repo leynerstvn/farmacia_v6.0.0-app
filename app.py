@@ -497,6 +497,7 @@ def productos_lista():
             Producto.nombre.ilike(f'%{buscar}%'),
             Producto.categoria.ilike(f'%{buscar}%'),
             Producto.descripcion.ilike(f'%{buscar}%'),
+            Producto.laboratorio.ilike(f'%{buscar}%'),
             Producto.codigo_barras.ilike(f'%{buscar}%')
         )).all()
     else:
@@ -509,6 +510,12 @@ def productos_lista():
         productos = [p for p in productos if p.costo_por_revisar]
     return render_template('productos/lista.html', productos=productos, buscar=buscar,
                            revisar=revisar, num_por_revisar=num_por_revisar, desactivados=desactivados)
+
+
+def laboratorios_usados():
+    """Laboratorios ya registrados, para sugerirlos y no escribirlos de dos formas."""
+    return [l for l, in db.session.query(Producto.laboratorio).filter(Producto.laboratorio.isnot(None))
+            .distinct().order_by(Producto.laboratorio)]
 
 
 @app.route('/productos/nuevo', methods=['GET', 'POST'])
@@ -541,6 +548,7 @@ def producto_nuevo():
             nombre=request.form['nombre'],
             descripcion=request.form.get('descripcion', ''),
             categoria=request.form.get('categoria', 'General'),
+            laboratorio=request.form.get('laboratorio', '').strip()[:100] or None,
             lote=request.form.get('lote', ''),
             codigo_barras=request.form.get('codigo_barras', ''),
             precio_compra=leer_precio_compra(unidades_por_blister, unidades_por_caja),
@@ -559,7 +567,7 @@ def producto_nuevo():
         db.session.commit()
         flash('✅ Producto creado exitosamente.', 'success')
         return redirect(url_for('productos_lista'))
-    return render_template('productos/formulario.html', producto=None)
+    return render_template('productos/formulario.html', producto=None, laboratorios=laboratorios_usados())
 
 
 @app.route('/productos/<int:id>/editar', methods=['GET', 'POST'])
@@ -592,6 +600,7 @@ def producto_editar(id):
         producto.nombre = request.form['nombre']
         producto.descripcion = request.form.get('descripcion', '')
         producto.categoria = request.form.get('categoria', 'General')
+        producto.laboratorio = request.form.get('laboratorio', '').strip()[:100] or None
         producto.codigo_barras = request.form.get('codigo_barras', '')
         costo = leer_precio_compra(unidades_por_blister, unidades_por_caja)
         corregir_ventas = request.form.get('corregir_ventas') == '1'
@@ -609,7 +618,7 @@ def producto_editar(id):
         db.session.commit()
         flash('✅ Producto actualizado exitosamente.', 'success')
         return redirect(url_for('productos_lista'))
-    return render_template('productos/formulario.html', producto=producto,
+    return render_template('productos/formulario.html', producto=producto, laboratorios=laboratorios_usados(),
                            num_lotes=len(inventario.lotes_con_stock(producto)))
 
 

@@ -21,6 +21,7 @@ from database import db
 
 COLUMNAS = {
     'productos': {
+        'laboratorio': 'VARCHAR(100)',
         'unidades_por_blister': 'INTEGER NOT NULL DEFAULT 10',
         'unidades_por_caja': 'INTEGER NOT NULL DEFAULT 100',
         'activo': 'BOOLEAN NOT NULL DEFAULT 1',

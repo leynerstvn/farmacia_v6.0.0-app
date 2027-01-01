@@ -44,6 +44,15 @@
                                 placeholder="Descripción del producto (opcional)"
                                 id="input-descripcion">{{ producto.descripcion if producto else '' }}</textarea>
                         </div>
+                        <div class="col-12" id="campo-laboratorio">
+                            <label class="form-label" for="input-laboratorio">Laboratorio (Opcional)</label>
+                            <input type="text" name="laboratorio" class="form-control" maxlength="100"
+                                value="{{ producto.laboratorio or '' if producto else '' }}"
+                                placeholder="Ej: Portugal, Medifarma" id="input-laboratorio" list="lista-laboratorios" autocomplete="off">
+                            <datalist id="lista-laboratorios">
+                                {% for l in laboratorios %}<option value="{{ l }}"></option>{% endfor %}
+                            </datalist>
+                        </div>
                         <div class="col-md-6">
                             <label class="form-label">Lote (Opcional)</label>
                             <input type="text" name="lote" class="form-control"
@@ -173,6 +182,8 @@
         const labelPrecio = document.getElementById('label-precio-venta');
         // Ocultos no se envían ni bloquean el formulario
         document.querySelectorAll('.input-unidades').forEach(i => i.disabled = categoria !== 'Medicamentos');
+        document.getElementById('input-laboratorio').disabled = categoria !== 'Medicamentos';
+        document.getElementById('campo-laboratorio').hidden = categoria !== 'Medicamentos';
         const compraPor = document.getElementById('select-compra-por');
         compraPor.disabled = categoria !== 'Medicamentos';
         compraPor.style.display = compraPor.disabled ? 'none' : '';
