@@ -2,365 +2,381 @@
 {% block title %}Nueva Compra{% endblock %}
 
 {% block extra_css %}
+{% include 'partials/punto_venta_css.html' %}
+<style>
+    .pv { grid-template-columns: minmax(0, 1fr) 460px; height: calc(100vh - 182px); }
+    .pv-datos { grid-template-columns: 2fr 1.5fr 1fr 1fr; }
+    .pv-datos label { font-size: 12px; color: var(--text-secondary2); margin-bottom: 4px; display: block; }
+    .pv-datos .form-control, .pv-datos .form-select { padding: 9px 12px; color-scheme: dark; }
+    @media (max-width: 1100px) {
+        .pv { grid-template-columns: minmax(0, 1fr); height: auto; }
+        .pv-datos { grid-template-columns: 1fr 1fr; }
+    }
+</style>
 {% include 'partials/modal_presentacion_css.html' %}
 {% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <div>
-        <h1><i class="bi bi-truck me-2"></i>Registrar Compra</h1>
-        <span class="breadcrumb">
-            <a href="{{ url_for('compras_lista') }}"
-                style="color: var(--primary-light); text-decoration: none;">Compras</a>
-            / Nueva Compra
-        </span>
+<div class="pv-titulo">
+    <h1>Registrar Compra</h1>
+    <a href="{{ url_for('compras_lista') }}"><i class="bi bi-clock-history me-1"></i>Ver compras</a>
+</div>
+
+<div id="aviso-borrador" hidden>
+    <div class="alert alert-info d-flex justify-content-between align-items-center py-2">
+        <span>Recuperamos la compra que dejaste sin registrar.</span>
+        <button type="button" class="btn btn-sm btn-dark" onclick="vaciarCompra()">Empezar de nuevo</button>
     </div>
 </div>
 
-<div class="row g-4">
-    <!-- Selección de Productos -->
-    <div class="col-md-7">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-box-seam me-2"></i>Agregar Productos a la Compra
+<div class="pv-datos" id="datos-compra">
+    <div>
+        <label for="input-proveedor">Proveedor</label>
+        <input type="text" id="input-proveedor" class="form-control" placeholder="Proveedor General"
+            list="lista-proveedores" maxlength="200" autocomplete="off">
+        <datalist id="lista-proveedores">
+            {% for p in proveedores %}<option value="{{ p }}"></option>{% endfor %}
+        </datalist>
+    </div>
+    <div>
+        <label for="input-documento">N° de factura o boleta</label>
+        <input type="text" id="input-documento" class="form-control" placeholder="Opcional" maxlength="50" autocomplete="off">
+    </div>
+    <div>
+        <label for="select-credito">Pago</label>
+        <select id="select-credito" class="form-select">
+            <option value="0">Ya pagada</option>
+            <option value="1">Al crédito</option>
+        </select>
+    </div>
+    <div>
+        <label for="input-vence-pago">Pagar hasta</label>
+        <input type="date" id="input-vence-pago" class="form-control" disabled>
+    </div>
+</div>
+
+<div class="pv">
+    <!-- Productos -->
+    <section class="pv-panel">
+        <div class="pv-filtros">
+            <div class="search-bar">
+                <i class="bi bi-search"></i>
+                <input type="text" id="buscar-producto-compra" class="form-control" autocomplete="off" autofocus
+                    placeholder="Escanea el código o busca un producto..." aria-label="Buscar producto">
             </div>
-            <div class="card-body">
-                <div class="mb-3">
-                    <label class="form-label">Proveedor</label>
-                    <input type="text" id="input-proveedor" class="form-control" placeholder="Nombre del proveedor"
-                        value="Proveedor General" list="lista-proveedores" maxlength="200">
-                    <datalist id="lista-proveedores">
-                        {% for p in proveedores %}<option value="{{ p }}"></option>{% endfor %}
-                    </datalist>
-                </div>
-                <div class="search-bar mb-3">
-                    <i class="bi bi-search"></i>
-                    <input type="text" id="buscar-producto-compra" class="form-control"
-                        placeholder="Escanea el código o busca un producto..." autofocus>
-                </div>
-                <small class="text-warning d-block mb-2" id="aviso-lector"></small>
-                <div id="lista-productos-compra" style="max-height: 400px; overflow-y: auto;">
-                    {% for p in productos %}
-                    <div class="cart-item producto-compra-item" data-nombre="{{ p.nombre }}"
-                        data-descripcion="{{ p.descripcion|default('')|escape }}" data-codigo="{{ p.codigo_barras or '' }}" style="cursor: pointer;"
-                        data-id="{{ p.id }}" data-precio="{{ p.precio_compra }}"
-                        data-categoria="{{ p.categoria|default('General') }}"
-                        data-unidades-blister="{{ p.unidades_por_blister }}"
-                        data-unidades-caja="{{ p.unidades_por_caja }}"
-                        onclick="seleccionarCompra(this)">
-                        <div class="item-info">
-                            <h6>{{ p.nombre }}</h6>
-                            <small>Precio compra: S/.{{ "%.2f"|format(p.precio_compra) }} | Stock actual: {{ p.stock
-                                }}</small>
-                        </div>
-                        <button class="btn btn-primary btn-sm">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                    </div>
-                    {% endfor %}
-                    {% if not productos %}
-                    <div class="empty-state py-3">
-                        <p class="mb-0">No hay productos registrados. Crea uno primero.</p>
-                    </div>
-                    {% endif %}
-                </div>
+            <small class="text-warning" id="aviso-lector"></small>
+            <div class="mt-2"><a class="pv-enlace text-decoration-none" href="{{ url_for('producto_nuevo', volver='compra') }}">¿El producto no está? Créalo y vuelve a esta compra</a></div>
+        </div>
+        <div class="pv-productos" id="lista-productos-compra">
+            {% for p in productos %}
+            <button type="button" class="pv-producto producto-compra-item" data-id="{{ p.id }}" data-nombre="{{ p.nombre }}"
+                data-descripcion="{{ p.descripcion or '' }}" data-codigo="{{ p.codigo_barras or '' }}"
+                data-laboratorio="{{ p.laboratorio or '' }}" data-categoria="{{ p.categoria or 'General' }}"
+                data-costo="{{ p.precio_compra }}" data-venta="{{ p.precio_venta }}"
+                data-unidades-blister="{{ p.unidades_por_blister }}"
+                data-unidades-caja="{{ p.unidades_por_caja }}"
+                onclick="seleccionarCompra(this)">
+                <span class="pv-nombre">{{ p.nombre }}</span>
+                {% if p.descripcion %}<span class="pv-descripcion">{{ p.descripcion }}</span>{% endif %}
+                {% if p.laboratorio %}<span class="pv-descripcion">Lab. {{ p.laboratorio }}</span>{% endif %}
+                <span class="pv-pie">
+                    <span class="pv-descripcion">Costo S/.{{ "%.2f"|format(p.precio_compra) }}</span>
+                    <span class="pv-stock {{ 'agotado' if p.stock <= 0 else 'bajo' if p.stock_bajo }}">Stock {{ p.stock }}</span>
+                </span>
+            </button>
+            {% endfor %}
+            <div class="pv-vacio" id="sin-resultados" {% if productos %}hidden{% endif %}>
+                {{ 'Ningún producto coincide con la búsqueda.' if productos else 'No hay productos registrados. Crea uno primero.' }}
             </div>
         </div>
-    </div>
+    </section>
 
-    <!-- Carrito de Compra -->
-    <div class="col-md-5">
-        <div class="card" style="position: sticky; top: 24px;">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-basket me-2"></i>Detalle de Compra</span>
-                <span class="badge" style="background: var(--primary);" id="badge-items-compra">0 items</span>
-            </div>
-            <div class="card-body">
-                <div id="compra-items" style="max-height: 420px; overflow-y: auto;">
-                    <div class="empty-state py-3" id="compra-vacia">
-                        <i class="bi bi-truck" style="font-size: 40px;"></i>
-                        <p class="mt-2 mb-0">Agrega productos a la compra</p>
-                    </div>
-                </div>
-
-                <div class="row g-2 mt-2">
-                    <div class="col-6">
-                        <label class="form-label" for="select-credito">Pago</label>
-                        <select id="select-credito" class="form-select"
-                            onchange="document.getElementById('input-vence-pago').disabled = this.value !== '1'">
-                            <option value="0">Ya pagada</option>
-                            <option value="1">Al crédito</option>
-                        </select>
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label" for="input-vence-pago">Pagar hasta</label>
-                        <input type="date" id="input-vence-pago" class="form-control" disabled>
-                    </div>
-                </div>
-                <div class="form-check my-2">
-                    <input type="checkbox" class="form-check-input" id="check-costos" checked>
-                    <label class="form-check-label text-white-50 small" for="check-costos">Actualizar el costo de los productos con
-                        estos precios</label>
-                </div>
-
-                <div class="cart-total">
-                    <div class="total-label">TOTAL COMPRA</div>
-                    <div class="total-value" id="total-compra">S/.0.00</div>
-                </div>
-
-                <button class="btn btn-primary w-100 mt-3" id="btn-procesar-compra" onclick="procesarCompra()" disabled>
-                    <i class="bi bi-check-circle"></i> Registrar Compra
-                </button>
-            </div>
+    <!-- Compra -->
+    <section class="pv-panel">
+        <div class="pv-cabecera">
+            <span>Detalle de compra <span class="badge ms-1" style="background: var(--primary);" id="badge-items-compra">0</span></span>
+            <button type="button" class="pv-vaciar" id="btn-vaciar" hidden
+                onclick="if (confirm('¿Quitar todos los productos de la compra?')) vaciarCompra()">Vaciar</button>
         </div>
-    </div>
+        <div class="pv-lineas" id="compra-items"></div>
+        <div class="pv-cobro">
+            <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="check-costos" checked>
+                <label class="form-check-label" for="check-costos">Actualizar el costo de los productos con estos precios</label>
+            </div>
+            <div class="pv-fila pv-total"><span>Total compra</span><strong id="total-compra">S/.0.00</strong></div>
+            <button type="button" class="btn btn-primary w-100 justify-content-center" id="btn-procesar-compra" onclick="procesarCompra()" disabled>
+                <i class="bi bi-check-circle"></i> Registrar Compra
+            </button>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 {% include 'partials/lector_js.html' %}
+{% include 'partials/presentaciones_js.html' %}
 <script>
-    let carritoCompra = [];
+    const BORRADOR = 'compra-borrador';
+    const HOY = '{{ hoy }}';
+    const $ = id => document.getElementById(id);
+    const soles = monto => 'S/.' + monto.toFixed(2);
+    // El costo por unidad puede tener más de dos decimales: redondearlo cambiaría el costo del producto
+    const costo = monto => 'S/.' + (Math.abs(monto * 100 - Math.round(monto * 100)) < 0.001 ? monto.toFixed(2) : monto.toFixed(4));
+    const numero = texto => Math.max(0, parseFloat(texto) || 0);
 
-    // Filtro de búsqueda
-    const inputBuscar = document.getElementById('buscar-producto-compra');
-    inputBuscar.addEventListener('input', function () {
-        const filtro = this.value.toLowerCase().trim();
-        
-        document.querySelectorAll('.producto-compra-item').forEach(item => {
-            const nombre = item.dataset.nombre.toLowerCase();
-            const descripcion = (item.dataset.descripcion || '').toLowerCase();
-            const codigo = (item.dataset.codigo || '').toLowerCase();
-            
-            if (filtro === '') {
-                item.style.display = 'flex';
-            } else if (nombre.includes(filtro) || descripcion.includes(filtro) || codigo.includes(filtro)) {
-                item.style.display = 'flex';
-            } else {
-                item.style.display = 'none';
-            }
+    const productos = Array.from(document.querySelectorAll('.producto-compra-item'));
+    const porId = new Map(productos.map(p => [parseInt(p.dataset.id), p.dataset]));
+    let compra = [];
+    let registrando = false;
+
+    // ---------- Búsqueda ----------
+    const inputBuscar = $('buscar-producto-compra');
+    inputBuscar.addEventListener('input', () => {
+        const filtro = inputBuscar.value.toLowerCase().trim();
+        let visibles = 0;
+        productos.forEach(item => {
+            const d = item.dataset;
+            const coincide = [d.nombre, d.descripcion, d.laboratorio, d.codigo].some(t => t.toLowerCase().includes(filtro));
+            item.style.display = coincide ? '' : 'none';
+            if (coincide) visibles++;
         });
+        $('sin-resultados').hidden = visibles > 0;
     });
-
-    // precio_compra se maneja por unidad; el precio sugerido de blíster y caja se calcula con sus unidades
     activarLector(inputBuscar, '.producto-compra-item', seleccionarCompra);
 
+    function volverAlBuscador() {
+        if (matchMedia('(pointer: fine)').matches) inputBuscar.focus();
+    }
+
+    // ---------- Líneas ----------
     function seleccionarCompra(el) {
-        const producto = {
-            id: parseInt(el.dataset.id),
-            nombre: el.dataset.nombre,
-            precio: parseFloat(el.dataset.precio) || 0
-        };
-        if (el.dataset.categoria !== 'Medicamentos') {
-            agregarCompra(producto, 'Unidad', 1);
+        const d = el.dataset;
+        const costoUnidad = parseFloat(d.costo) || 0;
+        const opcion = (nombre, unidades, icono) => ({ nombre, unidades, icono, precio: costoUnidad * unidades, disponible: true });
+        const agregar = o => agregarCompra(parseInt(d.id), o);
+        if (d.categoria !== 'Medicamentos') {
+            agregar(opcion('Unidad', 1, 'capsule'));
             return;
         }
-        mostrarModalCompra(producto, [
-            ['Unidad', 1, 'capsule'],
-            ['Blíster', parseInt(el.dataset.unidadesBlister), 'grid-3x3'],
-            ['Caja', parseInt(el.dataset.unidadesCaja), 'box']
-        ]);
+        elegirPresentacion(d.nombre, 'Selecciona la presentación que estás comprando:', [
+            opcion('Unidad', 1, 'capsule'),
+            opcion('Blíster', parseInt(d.unidadesBlister), 'grid-3x3'),
+            opcion('Caja', parseInt(d.unidadesCaja), 'box')
+        ], agregar);
     }
 
-    function mostrarModalCompra(producto, presentaciones) {
-        const overlay = document.createElement('div');
-        overlay.className = 'modal-presentacion-overlay';
-        overlay.innerHTML = `
-            <div class="modal-presentacion">
-                <h5 class="text-white mb-1"><i class="bi bi-capsule me-2"></i><span class="nombre-producto"></span></h5>
-                <p class="text-white-50 mb-3" style="font-size: 0.85rem;">Selecciona la presentación que estás comprando:</p>
-                <div class="d-flex gap-2">
-                    ${presentaciones.map(([nombre, unidades, icono]) => `
-                    <div class="btn-presentacion">
-                        <i class="bi bi-${icono}" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">${nombre}${unidades > 1 ? ' x' + unidades : ''}</span>
-                        <span class="precio-pres">S/.${(producto.precio * unidades).toFixed(2)}</span>
-                    </div>`).join('')}
-                </div>
-                <button class="btn btn-outline-secondary btn-sm w-100 mt-3 btn-cancelar">
-                    <i class="bi bi-x-lg me-1"></i>Cancelar
-                </button>
-            </div>`;
-        overlay.querySelector('.nombre-producto').textContent = producto.nombre;
-        overlay.querySelectorAll('.btn-presentacion').forEach((btn, i) => {
-            btn.onclick = () => {
-                agregarCompra(producto, presentaciones[i][0], presentaciones[i][1]);
-                overlay.remove();
-            };
-        });
-        overlay.querySelector('.btn-cancelar').onclick = () => overlay.remove();
-        overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
-        document.body.appendChild(overlay);
-    }
-
-    function agregarCompra(producto, presentacion, unidades) {
-        const existente = carritoCompra.find(item => item.id === producto.id && item.presentacion === presentacion);
+    function agregarCompra(id, opcion) {
+        const existente = compra.find(i => i.id === id && i.presentacion === opcion.nombre);
         if (existente) {
             existente.cantidad++;
         } else {
-            carritoCompra.push({
-                id: producto.id,
-                nombre: producto.nombre,
-                precio: Math.round(producto.precio * unidades * 100) / 100,
-                cantidad: 1,
-                presentacion,
-                unidades,
-                lote: '',
-                vence: ''
+            compra.push({
+                id, presentacion: opcion.nombre, unidades: opcion.unidades,
+                precio: Number(opcion.precio.toFixed(4)), cantidad: 1, lote: '', vence: ''
             });
         }
-        renderCompra();
+        dibujar();
+        if (!existente) $('compra-items').scrollTop = $('compra-items').scrollHeight;
+        volverAlBuscador();
     }
 
-    function eliminarDeCompra(idx) {
-        carritoCompra.splice(idx, 1);
-        renderCompra();
-    }
-
-    function cambiarCantidadCompra(idx, delta) {
-        const item = carritoCompra[idx];
-        if (!item) return;
-        item.cantidad += delta;
-        if (item.cantidad <= 0) {
-            eliminarDeCompra(idx);
-            return;
-        }
-        renderCompra();
-    }
-
-    function fijarCantidadCompra(idx, valor) {
-        carritoCompra[idx].cantidad = Math.max(1, parseInt(valor) || 1);
-        renderCompra();
+    function quitarLinea(idx) {
+        compra.splice(idx, 1);
+        dibujar();
     }
 
     // El mismo producto puede llegar en varios lotes
     function otroLote(idx) {
-        carritoCompra.splice(idx + 1, 0, { ...carritoCompra[idx], cantidad: 1, lote: '', vence: '' });
-        renderCompra();
+        compra.splice(idx + 1, 0, { ...compra[idx], cantidad: 1, lote: '', vence: '' });
+        dibujar();
     }
 
-    function escapar(texto) {
-        const div = document.createElement('div');
-        div.textContent = texto;
-        return div.innerHTML.replace(/"/g, '&quot;');
+    function sumarCantidad(idx, delta) {
+        if (compra[idx].cantidad + delta < 1) return quitarLinea(idx);
+        compra[idx].cantidad += delta;
+        $('compra-items').children[idx].querySelector('[data-campo=cantidad]').value = compra[idx].cantidad;
+        calcular();
     }
 
-    function cambiarPrecioCompra(idx, nuevoPrecio) {
-        const item = carritoCompra[idx];
-        if (item) {
-            item.precio = parseFloat(nuevoPrecio) || 0;
-            renderCompra();
+    function vaciarCompra() {
+        compra = [];
+        $('input-proveedor').value = $('input-documento').value = $('input-vence-pago').value = '';
+        $('select-credito').value = '0';
+        $('check-costos').checked = true;
+        $('aviso-borrador').hidden = true;
+        dibujar();
+        volverAlBuscador();
+    }
+
+    // Avisos de una línea: [texto, es grave]
+    function avisos(item) {
+        const d = porId.get(item.id), lista = [];
+        const anterior = parseFloat(d.costo) || 0, venta = parseFloat(d.venta) || 0;
+        const nuevo = item.precio / item.unidades;
+        if (item.precio <= 0) {
+            lista.push(['Sin precio: entra como bonificación y no cambia el costo.', false]);
+        } else if (venta > 0 && nuevo >= venta) {
+            lista.push([`Cuesta ${costo(nuevo)} por unidad y la vendes a ${soles(venta)}. Revisa el precio o la presentación.`, true]);
+        } else if (anterior > 0 && Math.abs(nuevo / anterior - 1) >= 0.05) {
+            const cambio = Math.round((nuevo / anterior - 1) * 100);
+            lista.push([`El costo por unidad ${cambio > 0 ? 'sube' : 'baja'} ${Math.abs(cambio)}%: de ${costo(anterior)} a ${costo(nuevo)}.`, false]);
         }
+        if (item.vence) {
+            const dias = Math.round((new Date(item.vence) - new Date(HOY)) / 86400000);
+            if (dias < 0) lista.push(['Ya está vencido: no se podrá vender.', true]);
+            else if (dias <= 90) lista.push([`Vence en ${dias} días.`, false]);
+        }
+        return lista;
     }
 
-    function renderCompra() {
-        const container = document.getElementById('compra-items');
-
-        if (carritoCompra.length === 0) {
-            container.innerHTML = `
-                <div class="empty-state py-3">
-                    <i class="bi bi-truck" style="font-size: 40px;"></i>
-                    <p class="mt-2 mb-0">Agrega productos a la compra</p>
-                </div>`;
-            document.getElementById('total-compra').textContent = 'S/.0.00';
-            document.getElementById('badge-items-compra').textContent = '0 items';
-            document.getElementById('btn-procesar-compra').disabled = true;
-            return;
-        }
-
-        let html = '';
-        let total = 0;
-        let totalItems = 0;
-
-        carritoCompra.forEach((item, idx) => {
-            const subtotal = item.precio * item.cantidad;
-            total += subtotal;
-            totalItems += item.cantidad;
-            html += `
-                <div class="cart-item" style="flex-wrap: wrap; gap: 8px;">
-                    <div class="item-info" style="flex: 1 1 100%;">
-                        <h6>${item.nombre}
-                            <span class="badge ms-1" style="background:rgba(99,102,241,0.25);color:#a5b4fc;font-size:0.65rem;">${item.presentacion}${item.unidades > 1 ? ' x' + item.unidades : ''}</span>
-                        </h6>
-                        <div class="d-flex align-items-center gap-2 mt-1">
-                            <small>Precio: S/.</small>
-                            <input type="number" value="${item.precio.toFixed(2)}" step="0.01" min="0"
-                                   style="width: 80px; background: var(--dark-4); border: 1px solid var(--border-color); color: var(--text-primary); border-radius: 6px; padding: 2px 6px; font-size: 12px;"
-                                   onchange="cambiarPrecioCompra(${idx}, this.value)">
-                            <small>x ${item.cantidad} = <strong>S/.${subtotal.toFixed(2)}</strong></small>
-                        </div>
-                        <div class="d-flex gap-2 my-2">
-                            <input type="text" class="form-control form-control-sm" placeholder="Lote" aria-label="Lote" maxlength="100"
-                                value="${escapar(item.lote)}" onchange="carritoCompra[${idx}].lote = this.value.trim()">
-                            <input type="date" class="form-control form-control-sm" aria-label="Vencimiento" title="Vencimiento"
-                                value="${item.vence}" onchange="carritoCompra[${idx}].vence = this.value">
-                        </div>
-                        <small>Ingresan ${item.cantidad * item.unidades} unidades ·
-                            <a href="#" onclick="otroLote(${idx}); return false;">+ otro lote</a></small>
+    // Dibuja las líneas. Al escribir en un campo solo se recalcula, para no perder el cursor.
+    function dibujar() {
+        $('compra-items').innerHTML = compra.map((item, idx) => `
+            <div class="pv-linea" data-idx="${idx}">
+                <div class="pv-fila">
+                    <div>
+                        <div class="pv-nombre">${escapar(porId.get(item.id).nombre)}</div>
+                        <small>${item.presentacion}${item.presentacion === 'Unidad' ? '' : ' x' + item.unidades} · <span class="resumen"></span></small>
                     </div>
-                    <div class="d-flex align-items-center gap-1">
-                        <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidadCompra(${idx}, -1)" style="padding: 2px 8px;">
-                            <i class="bi bi-dash"></i>
-                        </button>
-                        <input type="number" class="form-control form-control-sm text-center" style="width: 64px;" min="1" aria-label="Cantidad"
-                            value="${item.cantidad}" onchange="fijarCantidadCompra(${idx}, this.value)">
-                        <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidadCompra(${idx}, 1)" style="padding: 2px 8px;">
-                            <i class="bi bi-plus"></i>
-                        </button>
-                        <button class="btn btn-danger btn-sm ms-1" onclick="eliminarDeCompra(${idx})" style="padding: 2px 8px;">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
+                    <button type="button" class="pv-quitar" onclick="quitarLinea(${idx})" title="Quitar" aria-label="Quitar"><i class="bi bi-trash"></i></button>
                 </div>
-            `;
+                <div class="pv-fila">
+                    <div class="pv-cantidad">
+                        <button type="button" onclick="sumarCantidad(${idx}, -1)" aria-label="Menos"><i class="bi bi-dash"></i></button>
+                        <input type="number" data-campo="cantidad" value="${item.cantidad}" min="1" step="1" aria-label="Cantidad" onfocus="this.select()">
+                        <button type="button" onclick="sumarCantidad(${idx}, 1)" aria-label="Más"><i class="bi bi-plus"></i></button>
+                    </div>
+                    <span class="pv-importe"></span>
+                </div>
+                <div class="pv-campos" style="grid-template-columns: 1fr 1fr 1.25fr;">
+                    <div><label>Costo por ${item.presentacion.toLowerCase()}</label>
+                        <input type="number" class="form-control" data-campo="precio" value="${item.precio}" min="0" step="any" aria-label="Costo" onfocus="this.select()"></div>
+                    <div><label>Lote</label>
+                        <input type="text" class="form-control" data-campo="lote" value="${escapar(item.lote)}" maxlength="100" aria-label="Lote"></div>
+                    <div><label>Vencimiento</label>
+                        <input type="date" class="form-control" data-campo="vence" value="${item.vence}" aria-label="Vencimiento"></div>
+                </div>
+                <div class="avisos"></div>
+                <button type="button" class="pv-enlace mt-2" onclick="otroLote(${idx})">+ Llegó también en otro lote</button>
+            </div>`).join('') || `
+            <div class="pv-sin-lineas"><i class="bi bi-truck"></i>Agrega productos a la compra</div>`;
+        calcular();
+    }
+
+    $('compra-items').addEventListener('input', e => {
+        const campo = e.target.dataset.campo;
+        if (!campo) return;
+        const item = compra[e.target.closest('.pv-linea').dataset.idx];
+        if (campo === 'cantidad') item.cantidad = Math.max(1, parseInt(e.target.value) || 1);
+        else if (campo === 'precio') item.precio = numero(e.target.value);
+        else item[campo] = e.target.value;
+        calcular();
+    });
+    // Al salir del campo muestra el valor que se va a registrar
+    $('compra-items').addEventListener('change', e => {
+        const campo = e.target.dataset.campo;
+        if (campo) e.target.value = compra[e.target.closest('.pv-linea').dataset.idx][campo];
+    });
+
+    function calcular() {
+        let total = 0;
+        compra.forEach((item, idx) => {
+            const linea = $('compra-items').children[idx];
+            const subtotal = item.precio * item.cantidad;
+            const unidades = item.cantidad * item.unidades;
+            total += subtotal;
+            linea.querySelector('.resumen').textContent = `ingresan ${unidades} ${unidades === 1 ? 'unidad' : 'unidades'}`;
+            linea.querySelector('.pv-importe').textContent = soles(subtotal);
+            linea.querySelector('.avisos').innerHTML = avisos(item)
+                .map(([texto, grave]) => `<div class="pv-aviso ${grave ? 'grave' : ''}">${texto}</div>`).join('');
         });
-
-        container.innerHTML = html;
-        document.getElementById('total-compra').textContent = 'S/.' + total.toFixed(2);
-        document.getElementById('badge-items-compra').textContent = totalItems + ' items';
-        document.getElementById('btn-procesar-compra').disabled = false;
+        const elegidos = new Set(compra.map(i => String(i.id)));
+        productos.forEach(p => p.classList.toggle('en-carrito', elegidos.has(p.dataset.id)));
+        $('total-compra').textContent = soles(total);
+        $('badge-items-compra').textContent = compra.length;
+        $('btn-vaciar').hidden = !compra.length;
+        $('input-vence-pago').disabled = $('select-credito').value !== '1';
+        $('btn-procesar-compra').disabled = !compra.length || registrando;
+        guardarBorrador();
     }
+    $('datos-compra').addEventListener('input', calcular);
+    $('check-costos').addEventListener('change', calcular);
 
-    function procesarCompra() {
-        if (carritoCompra.length === 0) return;
-        const boton = document.getElementById('btn-procesar-compra');
-        boton.disabled = true; // evita registrarla dos veces
-
-        const datos = {
-            proveedor: document.getElementById('input-proveedor').value,
-            credito: document.getElementById('select-credito').value === '1',
-            vence_pago: document.getElementById('input-vence-pago').value,
-            actualizar_costos: document.getElementById('check-costos').checked,
-            items: carritoCompra.map(item => ({
-                producto_id: item.id,
-                cantidad: item.cantidad,
-                precio_unitario: item.precio,
-                presentacion: item.presentacion,
-                lote: item.lote,
-                fecha_vencimiento: item.vence
-            }))
+    // ---------- Borrador: si se cierra la página, la compra no se pierde ----------
+    function datosCompra() {
+        return {
+            proveedor: $('input-proveedor').value,
+            documento: $('input-documento').value,
+            credito: $('select-credito').value === '1',
+            vence_pago: $('input-vence-pago').value,
+            actualizar_costos: $('check-costos').checked,
+            compra
         };
-
-        fetch('{{ url_for("compra_nueva") }}', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(datos)
-        })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) {
-                    alert('✅ Compra registrada exitosamente. Total: S/.' + data.total.toFixed(2));
-                    window.location.href = '{{ url_for("compras_lista") }}';
-                } else {
-                    alert('❌ Error: ' + data.error);
-                    boton.disabled = false;
-                }
-            })
-            .catch(err => {
-                alert('❌ Error al registrar la compra');
-                boton.disabled = false;
-                console.error(err);
-            });
     }
+
+    function guardarBorrador() {
+        try {
+            if (compra.length) localStorage.setItem(BORRADOR, JSON.stringify(datosCompra()));
+            else localStorage.removeItem(BORRADOR);
+        } catch (e) { /* sin almacenamiento, la compra funciona igual */ }
+    }
+
+    function recuperarBorrador() {
+        try {
+            const b = JSON.parse(localStorage.getItem(BORRADOR));
+            if (!b) return;
+            // Las unidades se toman del producto: pudieron cambiar desde entonces
+            compra = b.compra.filter(i => porId.has(i.id)).map(i => {
+                const d = porId.get(i.id);
+                const unidades = { 'Blíster': d.unidadesBlister, 'Caja': d.unidadesCaja }[i.presentacion] || 1;
+                return { ...i, unidades: parseInt(unidades) };
+            });
+            $('input-proveedor').value = b.proveedor;
+            $('input-documento').value = b.documento;
+            $('select-credito').value = b.credito ? '1' : '0';
+            $('input-vence-pago').value = b.vence_pago;
+            $('check-costos').checked = b.actualizar_costos;
+            $('aviso-borrador').hidden = !compra.length;
+        } catch (e) { compra = []; }
+    }
+
+    // ---------- Registrar ----------
+    async function procesarCompra() {
+        if (!compra.length || registrando) return;
+        const graves = compra.flatMap(i => avisos(i).filter(a => a[1]).map(a => `${porId.get(i.id).nombre}: ${a[0]}`));
+        if (graves.length && !confirm(`Revisa antes de registrar:\n\n${graves.join('\n')}\n\n¿Registrar de todos modos?`)) return;
+
+        registrando = true; // evita registrarla dos veces
+        $('btn-procesar-compra').disabled = true;
+        const { compra: lineas, ...datos } = datosCompra();
+        datos.items = lineas.map(i => ({
+            producto_id: i.id, cantidad: i.cantidad, precio_unitario: i.precio,
+            presentacion: i.presentacion, lote: i.lote, fecha_vencimiento: i.vence
+        }));
+        try {
+            const respuesta = await fetch('{{ url_for("compra_nueva") }}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(datos)
+            });
+            const r = await respuesta.json();
+            if (r.success) {
+                compra = [];
+                guardarBorrador();
+                window.location.href = `{{ url_for('compras_lista') }}/${r.compra_id}?registrada=1`;
+                return;
+            }
+            alert('❌ ' + r.error);
+        } catch (e) {
+            console.error(e);
+            alert('❌ No se pudo confirmar el registro. Mira en "Ver compras" si ya aparece antes de intentarlo de nuevo.');
+        }
+        registrando = false;
+        $('btn-procesar-compra').disabled = false;
+    }
+
+    recuperarBorrador();
+    dibujar();
 </script>
 {% endblock %}

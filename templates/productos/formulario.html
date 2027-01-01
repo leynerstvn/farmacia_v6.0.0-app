@@ -30,8 +30,10 @@
                         <div class="col-md-4">
                             <label class="form-label">Categoría</label>
                             <select name="categoria" class="form-select" id="select-categoria">
-                                {% set categorias = ['General', 'Medicamentos', 'Vitaminas', 'Higiene', 'Cuidado
-                                Personal', 'Bebé', 'Primeros Auxilios', 'Equipos Médicos'] %}
+                                {% set categorias = ['General', 'Medicamentos', 'Vitaminas', 'Higiene', 'Cuidado Personal', 'Bebé', 'Primeros Auxilios', 'Equipos Médicos'] %}
+                                {% if producto and producto.categoria and producto.categoria not in categorias %}
+                                {% set categorias = categorias + [producto.categoria] %}
+                                {% endif %}
                                 {% for cat in categorias %}
                                 <option value="{{ cat }}" {{ 'selected' if producto and producto.categoria==cat }}>{{
                                     cat }}</option>

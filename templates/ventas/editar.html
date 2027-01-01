@@ -82,7 +82,7 @@
                 </div>
                 <div class="search-bar mb-3">
                     <i class="bi bi-search"></i>
-                    <input type="text" id="buscar-producto" class="form-control"
+                    <input type="text" id="buscar-producto" class="form-control" autocomplete="off"
                         placeholder="Escanea el código o busca un producto..." autofocus>
                 </div>
                 <small class="text-warning d-block mb-2" id="aviso-lector"></small>
@@ -197,10 +197,10 @@
 
 {% block extra_js %}
 {% include 'partials/lector_js.html' %}
-<!-- Pasamos el carrito actual desde Flask a JavaScript usando el filtro 'safe' para evitar el escape de caracteres especiales como comillas y barras invertidas -->
+{% include 'partials/presentaciones_js.html' %}
 <script>
-    let carrito = {{ carrito_actual|safe }};
-    let metodoPagoSeleccionado = '{{ venta.metodo_pago or "Efectivo" }}';
+    let carrito = {{ carrito_actual|tojson }};
+    let metodoPagoSeleccionado = {{ (venta.metodo_pago or 'Efectivo')|tojson }};
 
     function seleccionarPago(metodo) {
         metodoPagoSeleccionado = metodo;
@@ -241,66 +241,16 @@
     function seleccionarProducto(el) {
         const id = parseInt(el.dataset.id);
         const nombre = el.dataset.nombre;
-        const precio = parseFloat(el.dataset.precio);
         const stock = parseInt(el.dataset.stock);
-        const categoria = el.dataset.categoria || 'General';
-        const precioBlister = parseFloat(el.dataset.precioBlister) || 0;
-        const precioCaja = parseFloat(el.dataset.precioCaja) || 0;
-        const uBlister = parseInt(el.dataset.unidadesBlister);
-        const uCaja = parseInt(el.dataset.unidadesCaja);
+        const opciones = presentacionesDeVenta(el.dataset, stock);
+        const agregar = o => agregarAlCarrito(id, nombre, o.precio, stock, o.nombre, o.unidades);
 
-        if (categoria !== 'Medicamentos') {
-            agregarAlCarrito(id, nombre, precio, stock, 'Unidad', 1);
+        // Solo los medicamentos con precio por blíster o caja preguntan la presentación
+        if (el.dataset.categoria !== 'Medicamentos' || !(opciones[1].precio > 0 || opciones[2].precio > 0)) {
+            agregar(opciones[0]);
             return;
         }
-
-        if (precioBlister <= 0 && precioCaja <= 0) {
-            agregarAlCarrito(id, nombre, precio, stock, 'Unidad', 1);
-            return;
-        }
-
-        mostrarModalPresentacion(id, nombre, precio, stock, precioBlister, precioCaja, uBlister, uCaja);
-    }
-
-    function mostrarModalPresentacion(id, nombre, precioUnidad, stock, precioBlister, precioCaja, uBlister, uCaja) {
-        const overlay = document.createElement('div');
-        overlay.className = 'modal-presentacion-overlay';
-        overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
-
-        const blisterClass = precioBlister > 0 && stock >= uBlister ? '' : 'disabled-pres';
-        const cajaClass = precioCaja > 0 && stock >= uCaja ? '' : 'disabled-pres';
-
-        overlay.innerHTML = `
-            <div class="modal-presentacion">
-                <h5 class="text-white mb-1"><i class="bi bi-capsule me-2"></i>${nombre}</h5>
-                <p class="text-white-50 mb-3" style="font-size: 0.85rem;">Selecciona la presentación para esta venta:</p>
-                <div class="d-flex gap-2">
-                    <div class="btn-presentacion" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioUnidad}, ${stock}, 'Unidad', 1); this.closest('.modal-presentacion-overlay').remove();">
-                        <i class="bi bi-capsule" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">Unidad</span>
-                        <span class="precio-pres">S/.${precioUnidad.toFixed(2)}</span>
-                    </div>
-                    <div class="btn-presentacion ${blisterClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioBlister}, ${stock}, 'Blíster', ${uBlister}); this.closest('.modal-presentacion-overlay').remove();">
-                        <i class="bi bi-grid-3x3" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">Blíster x${uBlister}</span>
-                        <span class="precio-pres">${precioBlister > 0 ? 'S/.' + precioBlister.toFixed(2) : 'N/A'}</span>
-                    </div>
-                    <div class="btn-presentacion ${cajaClass}" onclick="elegirPresentacion(${id}, '${nombre.replace(/'/g, "\\'")}', ${precioCaja}, ${stock}, 'Caja', ${uCaja}); this.closest('.modal-presentacion-overlay').remove();">
-                        <i class="bi bi-box" style="font-size: 1.3rem;"></i>
-                        <span class="nombre-pres d-block mt-1">Caja x${uCaja}</span>
-                        <span class="precio-pres">${precioCaja > 0 ? 'S/.' + precioCaja.toFixed(2) : 'N/A'}</span>
-                    </div>
-                </div>
-                <button class="btn btn-outline-secondary btn-sm w-100 mt-3" onclick="this.closest('.modal-presentacion-overlay').remove();">
-                    <i class="bi bi-x-lg me-1"></i>Cancelar
-                </button>
-            </div>
-        `;
-        document.body.appendChild(overlay);
-    }
-
-    function elegirPresentacion(id, nombre, precio, stock, presentacion, unidades) {
-        agregarAlCarrito(id, nombre, precio, stock, presentacion, unidades);
+        elegirPresentacion(nombre, 'Selecciona la presentación para esta venta:', opciones, agregar);
     }
 
     // Máximo de esta línea: el stock (en unidades) se comparte entre todas las
@@ -404,7 +354,7 @@
             html += `
                 <div class="cart-item">
                     <div class="item-info" style="flex: 1;">
-                        <h6>${item.nombre} ${presLabel}</h6>
+                        <h6>${escapar(item.nombre)} ${presLabel}</h6>
                         <small>S/.${item.precio.toFixed(2)} x ${item.cantidad} = <strong>S/.${subtotal.toFixed(2)}</strong></small>
                     </div>
                     <div class="d-flex align-items-center gap-1">
@@ -417,7 +367,7 @@
                             value="${item.cantidad}" 
                             min="1" 
                             max="${cantidadMaxima(item)}" 
-                            oninput="actualizarCantidad(${item.id}, ${presParam}, this.value)">
+                            onchange="actualizarCantidad(${item.id}, ${presParam}, this.value)">
                         <button class="btn btn-outline-light btn-sm" onclick="cambiarCantidad(${item.id}, ${presParam}, 1)" style="padding: 2px 8px;">
                             <i class="bi bi-plus"></i>
                         </button>

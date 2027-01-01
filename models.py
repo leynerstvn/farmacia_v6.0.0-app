@@ -234,6 +234,7 @@ class Compra(db.Model):
     anulada = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     credito = db.Column(db.Boolean, nullable=False, default=False, server_default='0')
     vence_pago = db.Column(db.Date, nullable=True)
+    documento = db.Column(db.String(50), nullable=True)  # factura, boleta o guía del proveedor
 
     detalles = db.relationship('DetalleCompra', backref='compra', lazy=True, cascade='all, delete-orphan')
     pagos = db.relationship('PagoCompra', backref='compra', lazy=True, cascade='all, delete-orphan',
@@ -279,6 +280,12 @@ class DetalleCompra(db.Model):
 
     precio_unitario = db.Column(db.Float, nullable=False)  # precio por presentación
     subtotal = db.Column(db.Float, nullable=False)
+    # Costo por unidad que tenía el producto. Vacío: esta línea no cambió el costo.
+    costo_anterior = db.Column(db.Float, nullable=True)
+
+    @property
+    def costo_unidad(self):
+        return self.precio_unitario * self.cantidad / (self.unidades_ingresadas or self.cantidad)
 
     def __repr__(self):
         return f'<DetalleCompra {self.producto_id} x{self.cantidad}>'

@@ -16,18 +16,23 @@
         <div class="card mb-4">
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-5">
+                    <div class="col-md-4">
                         <label class="form-label" for="input-proveedor">Proveedor</label>
-                        <input type="text" name="proveedor" id="input-proveedor" class="form-control" maxlength="200" value="{{ compra.proveedor or '' }}">
+                        <input type="text" name="proveedor" id="input-proveedor" class="form-control" maxlength="200" list="lista-proveedores" autocomplete="off" value="{{ compra.proveedor or '' }}">
+                        <datalist id="lista-proveedores">{% for p in proveedores %}<option value="{{ p }}"></option>{% endfor %}</datalist>
                     </div>
                     <div class="col-md-3">
+                        <label class="form-label" for="input-documento">N° de factura o boleta</label>
+                        <input type="text" name="documento" id="input-documento" class="form-control" maxlength="50" autocomplete="off" value="{{ compra.documento or '' }}">
+                    </div>
+                    <div class="col-md-2">
                         <label class="form-label" for="select-credito">Pago</label>
                         <select name="credito" id="select-credito" class="form-select">
                             <option value="0">Ya pagada</option>
                             <option value="1" {{ 'selected' if compra.credito }}>Al crédito</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label" for="input-vence-pago">Pagar hasta</label>
                         <input type="date" name="vence_pago" id="input-vence-pago" class="form-control" value="{{ compra.vence_pago or '' }}">
                     </div>
@@ -45,7 +50,7 @@
                             {% for d in compra.detalles %}
                             <tr>
                                 <td><strong>{{ d.producto.nombre }}</strong><small class="d-block text-muted">{{ d.presentacion or 'Unidad' }}{% if d.unidades_ingresadas and d.unidades_ingresadas != d.cantidad %} x{{ d.unidades_ingresadas // d.cantidad }}{% endif %}</small></td>
-                                <td><input type="number" name="cantidad_{{ d.id }}" class="form-control form-control-sm" style="width: 90px;" min="1" required
+                                <td><input type="number" name="cantidad_{{ d.id }}" class="form-control form-control-sm" style="width: 90px;" min="0" required
                                         aria-label="Cantidad" value="{{ d.cantidad }}" {{ 'disabled' if not d.lote }}></td>
                                 <td><input type="number" name="precio_{{ d.id }}" class="form-control form-control-sm" style="width: 110px;" min="0" step="any" required
                                         aria-label="Precio" value="{{ d.precio_unitario }}"></td>
@@ -54,7 +59,7 @@
                                 <td><input type="date" name="vence_{{ d.id }}" class="form-control form-control-sm" aria-label="Vencimiento"
                                         value="{{ d.lote.fecha_vencimiento or '' if d.lote else '' }}" {{ 'disabled' if not d.lote }}></td>
                                 <td>{{ d.lote.cantidad if d.lote else '-' }}</td>
-                                <td>S/.{{ "%.2f"|format(d.subtotal) }}</td>
+                                <td>S/.{{ "%.2f"|format(d.subtotal) }}{% if d.unidades_ingresadas and d.unidades_ingresadas != d.cantidad %}<small class="d-block text-muted">S/.{{ "%.4f"|format(d.costo_unidad) }} por unidad</small>{% endif %}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -66,6 +71,7 @@
 </form>
 
 {% if not compra.anulada %}
+<p class="text-white-50">Para quitar un producto de la compra, pon su cantidad en 0 y guarda. Solo se puede si aún no se vendió nada de ese lote.</p>
 <div class="d-flex gap-2 mb-4">
     <button type="submit" form="form-corregir" class="btn btn-primary"><i class="bi bi-save"></i> Guardar correcciones</button>
     <form method="POST" action="{{ url_for('compra_accion', id=compra.id, accion='anular') }}"

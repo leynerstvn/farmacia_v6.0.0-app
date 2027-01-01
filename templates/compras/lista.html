@@ -16,20 +16,49 @@
 <div class="card mb-4" id="deudas">
     <div class="card-header"><i class="bi bi-wallet2 me-2"></i>Por pagar a proveedores</div>
     <div class="card-body p-0">
-        <table class="table mb-0">
+        <div class="table-responsive"><table class="table mb-0">
             <thead><tr><th>Proveedor</th><th>Debes</th><th>Próximo vencimiento</th></tr></thead>
             <tbody>
                 {% for nombre, (total, vence) in deudas %}
                 <tr>
-                    <td>{{ nombre }}</td>
+                    <td><a href="{{ url_for('compras_lista', buscar=nombre, estado='debe') }}">{{ nombre }}</a></td>
                     <td><strong>S/.{{ "%.2f"|format(total) }}</strong></td>
                     <td class="{{ 'text-danger' if vence and vence < hoy }}">{{ vence.strftime('%d/%m/%Y') if vence else '-' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
-        </table>
+        </table></div>
     </div>
 </div>
+{% endif %}
+
+<form method="GET" class="row g-3 align-items-end mb-4" id="form-filtros">
+    <div class="col-md-4">
+        <label class="form-label" for="input-buscar">Buscar</label>
+        <input type="text" name="buscar" id="input-buscar" class="form-control" value="{{ filtros.buscar }}" placeholder="Proveedor, N° de factura o producto">
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label" for="input-desde">Desde</label>
+        <input type="date" name="desde" id="input-desde" class="form-control" style="color-scheme: dark;" value="{{ filtros.desde }}">
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label" for="input-hasta">Hasta</label>
+        <input type="date" name="hasta" id="input-hasta" class="form-control" style="color-scheme: dark;" value="{{ filtros.hasta }}">
+    </div>
+    <div class="col-6 col-md-2">
+        <label class="form-label" for="select-estado">Estado</label>
+        <select name="estado" id="select-estado" class="form-select">
+            <option value="">Todas</option>
+            <option value="debe" {{ 'selected' if filtros.estado == 'debe' }}>Por pagar</option>
+        </select>
+    </div>
+    <div class="col-6 col-md-2 d-flex gap-2">
+        <button type="submit" class="btn btn-primary">Buscar</button>
+        {% if filtros.values()|select|list %}<a href="{{ url_for('compras_lista') }}" class="btn btn-outline-light" title="Quitar filtros" aria-label="Quitar filtros"><i class="bi bi-x-lg"></i></a>{% endif %}
+    </div>
+</form>
+{% if compras %}
+<p class="text-white-50" id="resumen-compras">{{ compras|length }} {{ 'compra' if compras|length == 1 else 'compras' }} · S/.{{ "%.2f"|format(total) }} sin contar anuladas</p>
 {% endif %}
 
 <div class="card">
@@ -53,7 +82,7 @@
                     <tr>
                         <td><strong>#{{ c.id }}</strong></td>
                         <td>{{ c.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
-                        <td>{{ c.proveedor or 'Proveedor General' }}</td>
+                        <td>{{ c.proveedor or 'Proveedor General' }}{% if c.documento %}<small class="d-block text-muted">{{ c.documento }}</small>{% endif %}</td>
                         <td><span class="badge" style="background: var(--dark-4); color: var(--text-secondary);">{{
                                 c.detalles|length }} items</span></td>
                         <td><strong class="text-gradient">S/.{{ "%.2f"|format(c.total) }}</strong></td>
@@ -69,6 +98,9 @@
             </table>
         </div>
         {% else %}
+        {% if filtros.values()|select|list %}
+        <div class="empty-state"><i class="bi bi-search"></i><h5>Ninguna compra coincide con la búsqueda</h5></div>
+        {% else %}
         <div class="empty-state">
             <i class="bi bi-truck"></i>
             <h5>No hay compras registradas</h5>
@@ -77,6 +109,7 @@
                 <i class="bi bi-plus-lg"></i> Nueva Compra
             </a>
         </div>
+        {% endif %}
         {% endif %}
     </div>
 </div>

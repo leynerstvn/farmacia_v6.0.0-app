@@ -1,5 +1,6 @@
 def numero_a_letras(numero):
     indicador = [("",""),("MIL","MIL"),("MILLON","MILLONES"),("MIL","MIL"),("BILLON","BILLONES")]
+    numero = round(numero, 2)
     entero = int(numero)
     decimal = int(round((numero - entero)*100))
     if entero == 0:
