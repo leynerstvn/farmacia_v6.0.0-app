@@ -15,7 +15,7 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + os.path.join(_tmp.name, 'app.db')
 
 from app import app  # noqa: E402
 from database import db  # noqa: E402
-from migrar_unidades_presentacion import migrar  # noqa: E402
+from actualizar_bd import migrar  # noqa: E402
 from models import Compra, DetalleCompra, DetalleVenta, Producto, Venta  # noqa: E402
 
 ESQUEMA_ANTERIOR = """
@@ -25,6 +25,8 @@ CREATE TABLE detalle_ventas (id INTEGER PRIMARY KEY, venta_id INTEGER NOT NULL, 
     cantidad INTEGER NOT NULL, unidades_descontadas INTEGER DEFAULT 0, precio_unitario FLOAT, subtotal FLOAT);
 CREATE TABLE detalle_compras (id INTEGER PRIMARY KEY, compra_id INTEGER NOT NULL, producto_id INTEGER NOT NULL,
     cantidad INTEGER NOT NULL, precio_unitario FLOAT, subtotal FLOAT);
+CREATE TABLE ventas (id INTEGER PRIMARY KEY, total FLOAT NOT NULL);
+INSERT INTO ventas VALUES (1, 27.1);
 INSERT INTO productos VALUES (1, 'Paracetamol', 0.1, 0.3, 437);
 INSERT INTO detalle_ventas VALUES (1,1,1,3,3,0.3,0.9), (2,1,1,2,20,2.5,5), (3,1,1,1,100,20,20), (4,1,1,4,0,0.3,1.2);
 INSERT INTO detalle_compras VALUES (1,1,1,50,0.1,5);

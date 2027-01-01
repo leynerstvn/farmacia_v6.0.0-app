@@ -1,4 +1,10 @@
 import os
+import time
+
+# El servidor (PythonAnywhere) trabaja en UTC; las ventas y la caja deben registrarse con hora de Perú.
+if hasattr(time, 'tzset'):
+    os.environ['TZ'] = os.environ.get('FARMACIA_TZ', 'America/Lima')
+    time.tzset()
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY') or 'farmacia-secret-key-2024'

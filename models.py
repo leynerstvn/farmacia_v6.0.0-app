@@ -78,6 +78,23 @@ class Usuario(UserMixin, db.Model):
         return f'<Usuario {self.email}>'
 
 
+class Turno(db.Model):
+    """Apertura y cierre de caja de un usuario."""
+    __tablename__ = 'turnos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False, index=True)
+    abierto_en = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    cerrado_en = db.Column(db.DateTime, nullable=True)
+    monto_inicial = db.Column(db.Float, nullable=False, default=0.0)
+    monto_contado = db.Column(db.Float, nullable=True)  # efectivo contado al cerrar
+
+    usuario = db.relationship('Usuario')
+
+    def __repr__(self):
+        return f'<Turno #{self.id} usuario {self.usuario_id}>'
+
+
 class Venta(db.Model):
     __tablename__ = 'ventas'
 
@@ -87,6 +104,10 @@ class Venta(db.Model):
     total = db.Column(db.Float, nullable=False, default=0.0)
     descuento = db.Column(db.Float, nullable=False, default=0.0)
     metodo_pago = db.Column(db.String(50), nullable=True, default='Efectivo')
+    usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+    turno_id = db.Column(db.Integer, db.ForeignKey('turnos.id'), nullable=True)
+
+    turno = db.relationship('Turno')
 
     detalles = db.relationship('DetalleVenta', backref='venta', lazy=True, cascade='all, delete-orphan')
 
