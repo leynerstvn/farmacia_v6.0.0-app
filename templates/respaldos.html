@@ -18,7 +18,7 @@
 <div class="card">
     <div class="card-body p-0">
         {% if copias %}
-        <table class="table" id="tabla-respaldos">
+        <div class="table-responsive"><table class="table" id="tabla-respaldos">
             <thead><tr><th>Fecha</th><th>Archivo</th><th>Tamaño</th><th></th></tr></thead>
             <tbody>
                 {% for c in copias %}
@@ -30,7 +30,7 @@
                 </tr>
                 {% endfor %}
             </tbody>
-        </table>
+        </table></div>
         {% else %}
         <div class="empty-state"><i class="bi bi-shield"></i><h5>{{ 'Aún no hay copias' if disponible else 'Los respaldos automáticos solo funcionan con SQLite' }}</h5></div>
         {% endif %}

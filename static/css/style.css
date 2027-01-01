@@ -694,6 +694,19 @@ body {
     filter: invert(1) grayscale(100%) brightness(200%);
 }
 
+/* Solo se usan en celular */
+.barra-movil,
+.fondo-menu {
+    display: none;
+}
+
+.fondo-menu {
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: rgba(0, 0, 0, 0.6);
+}
+
 /* ========================================
    RESPONSIVE
    ======================================== */
@@ -704,6 +717,37 @@ body {
 
     .sidebar.show {
         transform: translateX(0);
+    }
+
+    .barra-movil {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        position: sticky;
+        top: 0;
+        z-index: 900;
+        padding: 8px 12px;
+        background: var(--dark-2);
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .barra-movil button {
+        background: none;
+        border: none;
+        color: #fff;
+        font-size: 28px;
+        line-height: 1;
+        padding: 6px 8px;
+    }
+
+    .sidebar.show + .fondo-menu {
+        display: block;
+    }
+
+    .page-header,
+    .page-header > .d-flex {
+        flex-wrap: wrap;
+        gap: 12px;
     }
 
     .main-content {
