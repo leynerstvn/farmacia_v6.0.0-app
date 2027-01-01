@@ -56,7 +56,7 @@
                                 placeholder="Ej: 775123456789" id="input-codigo-barras">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Precio de Compra (S/.) *</label>
+                            <label class="form-label" id="label-precio-compra">Precio de Compra (S/.) *</label>
                             <input type="number" name="precio_compra" class="form-control" step="0.01" min="0" required
                                 value="{{ producto.precio_compra if producto else '' }}" placeholder="0.00"
                                 id="input-precio-compra">
@@ -73,7 +73,7 @@
                             <div class="card mt-2" style="background: rgba(99, 102, 241, 0.08); border: 1px dashed rgba(99, 102, 241, 0.3);">
                                 <div class="card-body py-3">
                                     <h6 class="mb-3" style="color: var(--primary-light); font-size: 0.9rem;">
-                                        <i class="bi bi-layers me-1"></i>Precios por Presentación
+                                        <i class="bi bi-layers me-1"></i>Precios y Unidades por Presentación
                                     </h6>
                                     <div class="row g-3">
                                         <div class="col-md-6">
@@ -89,6 +89,20 @@
                                                 value="{{ producto.precio_caja if producto and producto.precio_caja else '' }}" placeholder="0.00"
                                                 id="input-precio-caja">
                                             <small class="text-white-50">Opcional - Dejar vacío si no aplica</small>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label"><i class="bi bi-grid-3x3 me-1"></i>Unidades por Blíster</label>
+                                            <input type="number" name="unidades_por_blister" class="form-control input-unidades" step="1" min="1" required
+                                                value="{{ producto.unidades_por_blister if producto else 10 }}"
+                                                id="input-unidades-blister">
+                                            <small class="text-white-50">Cuántas unidades trae cada blíster</small>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label"><i class="bi bi-box me-1"></i>Unidades por Caja</label>
+                                            <input type="number" name="unidades_por_caja" class="form-control input-unidades" step="1" min="1" required
+                                                value="{{ producto.unidades_por_caja if producto else 100 }}"
+                                                id="input-unidades-caja">
+                                            <small class="text-white-50">Cuántas unidades trae cada caja</small>
                                         </div>
                                     </div>
                                 </div>
@@ -136,13 +150,18 @@
         const categoria = document.getElementById('select-categoria').value;
         const seccion = document.getElementById('seccion-presentaciones');
         const labelPrecio = document.getElementById('label-precio-venta');
+        const labelCompra = document.getElementById('label-precio-compra');
+        // Ocultos no se envían ni bloquean el formulario
+        document.querySelectorAll('.input-unidades').forEach(i => i.disabled = categoria !== 'Medicamentos');
         
         if (categoria === 'Medicamentos') {
             seccion.style.display = 'block';
             labelPrecio.innerHTML = '<i class="bi bi-capsule me-1"></i>Precio por Unidad (S/.) *';
+            labelCompra.textContent = 'Precio de Compra por Unidad (S/.) *';
         } else {
             seccion.style.display = 'none';
             labelPrecio.textContent = 'Precio de Venta (S/.) *';
+            labelCompra.textContent = 'Precio de Compra (S/.) *';
         }
     }
 

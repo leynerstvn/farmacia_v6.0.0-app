@@ -211,7 +211,7 @@
             {% for d in venta.detalles %}
             <tr>
                 <td class="col-cant">{{ d.cantidad }}</td>
-                <td class="col-desc">{{ d.producto.nombre }}</td>
+                <td class="col-desc">{{ d.producto.nombre }}{% if d.etiqueta_presentacion %} ({{ d.etiqueta_presentacion }}){% endif %}</td>
                 <td class="col-precio">
                     <!---->
                     <div>S/. {{ "%.2f"|format(d.precio_unitario) }}</div>

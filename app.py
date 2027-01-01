@@ -2,10 +2,11 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
 from config import Config
 from database import db, init_db
-from models import Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario
+from models import Producto, Venta, DetalleVenta, Compra, DetalleCompra, Usuario, \
+    PRESENTACIONES, UNIDADES_BLISTER_DEFECTO, UNIDADES_CAJA_DEFECTO
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from datetime import datetime, timedelta
-from sqlalchemy import func, extract
+from sqlalchemy import func, extract, case
 import json
 import pandas as pd
 from io import BytesIO
@@ -31,6 +32,42 @@ def load_user(user_id):
     return Usuario.query.get(int(user_id))
 
 app.jinja_env.globals.update(numero_a_letras=numero_a_letras)
+
+# Unidades físicas vendidas por línea: stock, precio_compra y reportes se llevan por unidad.
+# Las líneas muy antiguas sin unidades registradas se vendieron por unidad.
+UNIDADES_VENDIDAS = case(
+    (DetalleVenta.unidades_descontadas > 0, DetalleVenta.unidades_descontadas),
+    else_=DetalleVenta.cantidad
+)
+
+
+def costo_detalle(detalle):
+    return (detalle.unidades_descontadas or detalle.cantidad) * detalle.producto.precio_compra
+
+
+def validar_item(item):
+    """Devuelve (cantidad, presentacion) de un item de venta o compra, o lanza ValueError."""
+    presentacion = item.get('presentacion') or 'Unidad'
+    if presentacion not in PRESENTACIONES:
+        raise ValueError(f'Presentación no válida: {presentacion}')
+    cantidad = item.get('cantidad')
+    if type(cantidad) is not int or cantidad < 1:
+        raise ValueError('La cantidad debe ser un número entero mayor que cero')
+    return cantidad, presentacion
+
+
+def leer_unidades(campo, actual):
+    """Lee unidades por presentación del formulario; si no viene el campo conserva el valor actual."""
+    valor = request.form.get(campo)
+    if not valor:
+        return actual
+    try:
+        unidades = int(valor)
+    except ValueError:
+        unidades = 0
+    if unidades < 1:
+        raise ValueError('Las unidades por blíster y por caja deben ser números enteros mayores que cero.')
+    return unidades
 
 with app.app_context():
     # Crear usuarios por defecto si no existen
@@ -91,7 +128,7 @@ def dashboard():
     total_ventas_hoy = sum(v.total for v in ventas_hoy)
     num_ventas_hoy = len(ventas_hoy)
 
-    costo_ventas_hoy = sum(d.cantidad * d.producto.precio_compra for v in ventas_hoy for d in v.detalles)
+    costo_ventas_hoy = sum(costo_detalle(d) for v in ventas_hoy for d in v.detalles)
     ganancia_hoy = total_ventas_hoy - costo_ventas_hoy
     margen_hoy = round((ganancia_hoy / total_ventas_hoy * 100), 1) if total_ventas_hoy > 0 else 0
 
@@ -106,8 +143,8 @@ def dashboard():
         ).scalar()
         # Calcular costo de los productos vendidos ese día
         costo_dia = db.session.query(
-            func.coalesce(func.sum(DetalleVenta.cantidad * Producto.precio_compra), 0)
-        ).join(Venta, DetalleVenta.venta_id == Venta.id
+            func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+        ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
         ).join(Producto, DetalleVenta.producto_id == Producto.id
         ).filter(Venta.fecha.between(inicio, fin)).scalar()
         ganancia_dia = float(total_dia) - float(costo_dia)
@@ -121,7 +158,7 @@ def dashboard():
     # Total de cantidad vendida por producto
     ventas_por_producto = db.session.query(
         Producto.nombre,
-        func.sum(DetalleVenta.cantidad).label('total_vendido')
+        func.sum(UNIDADES_VENDIDAS).label('total_vendido')
     ).join(DetalleVenta, Producto.id == DetalleVenta.producto_id).group_by(Producto.nombre).subquery()
 
     top_productos = db.session.query(
@@ -196,6 +233,13 @@ def producto_nuevo():
         precio_caja = request.form.get('precio_caja')
         precio_caja = float(precio_caja) if precio_caja else 0.0
 
+        try:
+            unidades_por_blister = leer_unidades('unidades_por_blister', UNIDADES_BLISTER_DEFECTO)
+            unidades_por_caja = leer_unidades('unidades_por_caja', UNIDADES_CAJA_DEFECTO)
+        except ValueError as e:
+            flash(str(e), 'danger')
+            return redirect(url_for('producto_nuevo'))
+
         producto = Producto(
             nombre=request.form['nombre'],
             descripcion=request.form.get('descripcion', ''),
@@ -208,7 +252,9 @@ def producto_nuevo():
             stock_minimo=int(request.form.get('stock_minimo', 5)),
             fecha_vencimiento=fecha_venc,
             precio_blister=precio_blister,
-            precio_caja=precio_caja
+            precio_caja=precio_caja,
+            unidades_por_blister=unidades_por_blister,
+            unidades_por_caja=unidades_por_caja
         )
         db.session.add(producto)
         db.session.commit()
@@ -237,6 +283,13 @@ def producto_editar(id):
         precio_caja = request.form.get('precio_caja')
         precio_caja = float(precio_caja) if precio_caja else 0.0
 
+        try:
+            unidades_por_blister = leer_unidades('unidades_por_blister', producto.unidades_por_blister)
+            unidades_por_caja = leer_unidades('unidades_por_caja', producto.unidades_por_caja)
+        except ValueError as e:
+            flash(str(e), 'danger')
+            return redirect(url_for('producto_editar', id=id))
+
         producto.nombre = request.form['nombre']
         producto.descripcion = request.form.get('descripcion', '')
         producto.categoria = request.form.get('categoria', 'General')
@@ -249,6 +302,8 @@ def producto_editar(id):
         producto.fecha_vencimiento = fecha_venc
         producto.precio_blister = precio_blister
         producto.precio_caja = precio_caja
+        producto.unidades_por_blister = unidades_por_blister
+        producto.unidades_por_caja = unidades_por_caja
         db.session.commit()
         flash('✅ Producto actualizado exitosamente.', 'success')
         return redirect(url_for('productos_lista'))
@@ -339,12 +394,12 @@ def venta_nueva():
                 db.session.rollback()
                 return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
 
-            presentacion = item.get('presentacion', 'Unidad')
-            unidades_fisicas = item['cantidad']
-            if presentacion == 'Blíster':
-                unidades_fisicas = item['cantidad'] * 10
-            elif presentacion == 'Caja':
-                unidades_fisicas = item['cantidad'] * 100
+            try:
+                cantidad, presentacion = validar_item(item)
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
+            unidades_fisicas = cantidad * producto.unidades_de(presentacion)
 
             if producto.stock < unidades_fisicas:
                 db.session.rollback()
@@ -360,12 +415,13 @@ def venta_nueva():
             precio_usado = float(item.get('precio_unitario', precio_correcto))
             if precio_usado <= 0:
                 precio_usado = precio_correcto
-            subtotal = item['cantidad'] * precio_usado
+            subtotal = cantidad * precio_usado
             detalle = DetalleVenta(
                 venta_id=venta.id,
                 producto_id=producto.id,
-                cantidad=item['cantidad'],
+                cantidad=cantidad,
                 unidades_descontadas=unidades_fisicas,
+                presentacion=presentacion,
                 precio_unitario=precio_usado,
                 subtotal=subtotal
             )
@@ -386,6 +442,11 @@ def venta_nueva():
 @login_required
 def venta_editar(id):
     venta = Venta.query.get_or_404(id)
+
+    # Las líneas ya vendidas conservan las unidades con las que se registraron,
+    # aunque después se haya cambiado la configuración del producto.
+    factores_venta = {(d.producto_id, d.presentacion or 'Unidad'): d.unidades_por_presentacion
+                      for d in venta.detalles}
 
     if request.method == 'POST':
         data = request.get_json()
@@ -413,12 +474,13 @@ def venta_editar(id):
                 db.session.rollback()
                 return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
             
-            presentacion = item.get('presentacion', 'Unidad')
-            unidades_fisicas = item['cantidad']
-            if presentacion == 'Blíster':
-                unidades_fisicas = item['cantidad'] * 10
-            elif presentacion == 'Caja':
-                unidades_fisicas = item['cantidad'] * 100
+            try:
+                cantidad, presentacion = validar_item(item)
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
+            factor = factores_venta.get((producto.id, presentacion)) or producto.unidades_de(presentacion)
+            unidades_fisicas = cantidad * factor
 
             if producto.stock < unidades_fisicas:
                 db.session.rollback()
@@ -436,12 +498,13 @@ def venta_editar(id):
             # Si el frontend no envió precio_unitario o envió 0, usar el precio correcto
             if precio_usado <= 0:
                 precio_usado = precio_correcto
-            subtotal = item['cantidad'] * precio_usado
+            subtotal = cantidad * precio_usado
             detalle = DetalleVenta(
                 venta_id=venta.id,
                 producto_id=producto.id,
-                cantidad=item['cantidad'],
+                cantidad=cantidad,
                 unidades_descontadas=unidades_fisicas,
+                presentacion=presentacion,
                 precio_unitario=precio_usado,
                 subtotal=subtotal
             )
@@ -455,36 +518,24 @@ def venta_editar(id):
         return jsonify({'success': True, 'venta_id': venta.id, 'total': total_final})
 
     productos = Producto.query.filter(Producto.stock > 0).order_by(Producto.nombre).all()
-    # Para la vista GET, necesitamos el estado actual del carrito
-    carrito_actual = []
+    # Para la vista GET, necesitamos el estado actual del carrito.
+    # Lo que ya está en esta venta vuelve a estar disponible mientras se edita.
+    unidades_en_venta = {}
     for d in venta.detalles:
-        # Determinar presentación original
-        presentacion = 'Unidad'
-        if d.unidades_descontadas == d.cantidad * 10 and d.cantidad > 0:
-            presentacion = 'Blíster'
-        elif d.unidades_descontadas == d.cantidad * 100 and d.cantidad > 0:
-            presentacion = 'Caja'
+        unidades_en_venta[d.producto_id] = unidades_en_venta.get(d.producto_id, 0) + d.unidades_descontadas
 
-        # Añadir al stock actual la cantidad de la venta en unidades físicas para el límite de stock real
-        stock_maximo_fisico = d.producto.stock + d.unidades_descontadas
-        
-        # El stockMax en el frontend debe reflejar el límite en la "presentación" seleccionada
-        stock_max_presentacion = stock_maximo_fisico
-        if presentacion == 'Blíster':
-            stock_max_presentacion = stock_maximo_fisico // 10
-        elif presentacion == 'Caja':
-            stock_max_presentacion = stock_maximo_fisico // 100
+    carrito_actual = [{
+        'id': d.producto_id,
+        'nombre': d.producto.nombre,
+        'precio': d.precio_unitario,
+        'cantidad': d.cantidad,
+        'presentacion': d.presentacion or 'Unidad',
+        'unidades': d.unidades_por_presentacion,
+        'stock': d.producto.stock + unidades_en_venta[d.producto_id]
+    } for d in venta.detalles]
 
-        carrito_actual.append({
-            'id': d.producto.id,
-            'nombre': d.producto.nombre,
-            'precio': d.precio_unitario,
-            'cantidad': d.cantidad,
-            'presentacion': presentacion,
-            'stockMax': stock_max_presentacion
-        })
-    
-    return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=json.dumps(carrito_actual))
+    return render_template('ventas/editar.html', venta=venta, productos=productos, carrito_actual=json.dumps(carrito_actual),
+                           unidades_en_venta=unidades_en_venta, factores_venta=factores_venta)
 
 @app.route('/ventas/<int:id>/eliminar', methods=['POST'])
 @login_required
@@ -545,7 +596,9 @@ def ventas_exportar():
                 'Cliente': v.cliente,
                 'Producto ID': d.producto_id,
                 'Producto': d.producto.nombre,
+                'Presentación': d.presentacion or 'Unidad',
                 'Cantidad': d.cantidad,
+                'Unidades': d.unidades_descontadas or d.cantidad,
                 'Precio Unitario': d.precio_unitario,
                 'Subtotal': d.subtotal,
                 'Total Venta': v.total
@@ -692,17 +745,28 @@ def compra_nueva():
                 db.session.rollback()
                 return jsonify({'error': f'Producto ID {item["producto_id"]} no encontrado'}), 400
 
-            precio = float(item.get('precio_unitario', producto.precio_compra))
-            subtotal = item['cantidad'] * precio
+            try:
+                cantidad, presentacion = validar_item(item)
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
+            factor = producto.unidades_de(presentacion)
+            unidades_ingresadas = cantidad * factor
+
+            # precio_compra se guarda por unidad; el precio de la línea es por presentación
+            precio = float(item.get('precio_unitario', producto.precio_compra * factor))
+            subtotal = cantidad * precio
             detalle = DetalleCompra(
                 compra_id=compra.id,
                 producto_id=producto.id,
-                cantidad=item['cantidad'],
+                cantidad=cantidad,
+                presentacion=presentacion,
+                unidades_ingresadas=unidades_ingresadas,
                 precio_unitario=precio,
                 subtotal=subtotal
             )
             db.session.add(detalle)
-            producto.stock += item['cantidad']
+            producto.stock += unidades_ingresadas
             total_compra += subtotal
 
         compra.total = total_compra
@@ -739,7 +803,7 @@ def api_reportes(tipo):
             hora = v.fecha.strftime('%H:00')
             datos_por_hora[hora] = datos_por_hora.get(hora, 0) + v.total
             for d in v.detalles:
-                costo = d.cantidad * d.producto.precio_compra
+                costo = costo_detalle(d)
                 costo_por_hora[hora] = costo_por_hora.get(hora, 0) + costo
 
         labels = [f'{h:02d}:00' for h in range(24)]
@@ -765,8 +829,8 @@ def api_reportes(tipo):
                 Venta.fecha.between(inicio, fin)
             ).scalar()
             costo_dia = db.session.query(
-                func.coalesce(func.sum(DetalleVenta.cantidad * Producto.precio_compra), 0)
-            ).join(Venta, DetalleVenta.venta_id == Venta.id
+                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+            ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(Venta.fecha.between(inicio, fin)).scalar()
             labels.append(f'{dias_nombre[i]} {dia.strftime("%d/%m")}')
@@ -802,8 +866,8 @@ def api_reportes(tipo):
                 Venta.fecha.between(inicio, fin)
             ).scalar()
             costo_dia = db.session.query(
-                func.coalesce(func.sum(DetalleVenta.cantidad * Producto.precio_compra), 0)
-            ).join(Venta, DetalleVenta.venta_id == Venta.id
+                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+            ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(Venta.fecha.between(inicio, fin)).scalar()
             labels.append(dia_actual.strftime('%d'))
@@ -831,8 +895,8 @@ def api_reportes(tipo):
                 extract('month', Venta.fecha) == m
             ).scalar()
             costo_mes = db.session.query(
-                func.coalesce(func.sum(DetalleVenta.cantidad * Producto.precio_compra), 0)
-            ).join(Venta, DetalleVenta.venta_id == Venta.id
+                func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+            ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
             ).join(Producto, DetalleVenta.producto_id == Producto.id
             ).filter(
                 extract('year', Venta.fecha) == hoy.year,
@@ -866,18 +930,18 @@ def api_reportes(tipo):
 
     top_query = db.session.query(
         Producto.nombre,
-        func.sum(DetalleVenta.cantidad).label('total_cantidad'),
+        func.sum(UNIDADES_VENDIDAS).label('total_cantidad'),
         func.sum(DetalleVenta.subtotal).label('total_ingreso')
     ).join(DetalleVenta, Producto.id == DetalleVenta.producto_id
     ).join(Venta, DetalleVenta.venta_id == Venta.id
     ).filter(Venta.fecha.between(inicio_periodo, fin_periodo)
     ).group_by(Producto.id
-    ).order_by(func.sum(DetalleVenta.cantidad).desc()
+    ).order_by(func.sum(UNIDADES_VENDIDAS).desc()
     ).limit(5).all()
 
     costo_periodo = db.session.query(
-        func.coalesce(func.sum(DetalleVenta.cantidad * Producto.precio_compra), 0)
-    ).join(Venta, DetalleVenta.venta_id == Venta.id
+        func.coalesce(func.sum(UNIDADES_VENDIDAS * Producto.precio_compra), 0)
+    ).select_from(DetalleVenta).join(Venta, DetalleVenta.venta_id == Venta.id
     ).join(Producto, DetalleVenta.producto_id == Producto.id
     ).filter(Venta.fecha.between(inicio_periodo, fin_periodo)
     ).scalar()

@@ -49,7 +49,7 @@
                             <tr>
                                 <td><strong>{{ d.producto.nombre }}</strong></td>
                                 <td>S/.{{ "%.2f"|format(d.precio_unitario) }}</td>
-                                <td>{{ d.cantidad }}</td>
+                                <td>{{ d.cantidad }}{% if d.etiqueta_presentacion %} <small class="text-white-50">{{ d.etiqueta_presentacion }}</small>{% endif %}</td>
                                 <td><strong>S/.{{ "%.2f"|format(d.subtotal) }}</strong></td>
                             </tr>
                             {% endfor %}

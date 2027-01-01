@@ -4,6 +4,11 @@ from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 
 
+PRESENTACIONES = ('Unidad', 'Blíster', 'Caja')
+UNIDADES_BLISTER_DEFECTO = 10
+UNIDADES_CAJA_DEFECTO = 100
+
+
 class Producto(db.Model):
     __tablename__ = 'productos'
 
@@ -20,6 +25,10 @@ class Producto(db.Model):
     fecha_vencimiento = db.Column(db.Date, nullable=True)
     precio_blister = db.Column(db.Float, nullable=True, default=0.0)
     precio_caja = db.Column(db.Float, nullable=True, default=0.0)
+    unidades_por_blister = db.Column(db.Integer, nullable=False, default=UNIDADES_BLISTER_DEFECTO,
+                                     server_default=str(UNIDADES_BLISTER_DEFECTO))
+    unidades_por_caja = db.Column(db.Integer, nullable=False, default=UNIDADES_CAJA_DEFECTO,
+                                  server_default=str(UNIDADES_CAJA_DEFECTO))
     fecha_creacion = db.Column(db.DateTime, default=datetime.now)
 
     detalles_venta = db.relationship('DetalleVenta', backref='producto', lazy=True)
@@ -31,6 +40,14 @@ class Producto(db.Model):
     @property
     def stock_bajo(self):
         return self.stock <= self.stock_minimo
+
+    def unidades_de(self, presentacion):
+        """Unidades físicas que contiene una presentación de este producto."""
+        if presentacion == 'Blíster':
+            return self.unidades_por_blister
+        if presentacion == 'Caja':
+            return self.unidades_por_caja
+        return 1
 
 
 class Usuario(UserMixin, db.Model):
@@ -80,8 +97,23 @@ class DetalleVenta(db.Model):
     producto_id = db.Column(db.Integer, db.ForeignKey('productos.id'), nullable=False)
     cantidad = db.Column(db.Integer, nullable=False)
     unidades_descontadas = db.Column(db.Integer, nullable=False, default=0)
-    precio_unitario = db.Column(db.Float, nullable=False)
+    presentacion = db.Column(db.String(20), nullable=True, default='Unidad')
+    precio_unitario = db.Column(db.Float, nullable=False)  # precio por presentación
     subtotal = db.Column(db.Float, nullable=False)
+
+    @property
+    def unidades_por_presentacion(self):
+        """Unidades por presentación con las que se registró esta línea."""
+        if self.cantidad > 0 and self.unidades_descontadas > 0 and self.unidades_descontadas % self.cantidad == 0:
+            return self.unidades_descontadas // self.cantidad
+        return self.producto.unidades_de(self.presentacion)
+
+    @property
+    def etiqueta_presentacion(self):
+        """Texto para comprobantes, p. ej. 'Blíster x10'. Vacío si se vendió por unidad."""
+        if self.presentacion in (None, 'Unidad'):
+            return ''
+        return f'{self.presentacion} x{self.unidades_por_presentacion}'
 
     def __repr__(self):
         return f'<DetalleVenta {self.producto_id} x{self.cantidad} ({self.unidades_descontadas} unid.)>'
@@ -108,7 +140,9 @@ class DetalleCompra(db.Model):
     compra_id = db.Column(db.Integer, db.ForeignKey('compras.id'), nullable=False)
     producto_id = db.Column(db.Integer, db.ForeignKey('productos.id'), nullable=False)
     cantidad = db.Column(db.Integer, nullable=False)
-    precio_unitario = db.Column(db.Float, nullable=False)
+    presentacion = db.Column(db.String(20), nullable=True, default='Unidad')
+    unidades_ingresadas = db.Column(db.Integer, nullable=True)
+    precio_unitario = db.Column(db.Float, nullable=False)  # precio por presentación
     subtotal = db.Column(db.Float, nullable=False)
 
     def __repr__(self):
